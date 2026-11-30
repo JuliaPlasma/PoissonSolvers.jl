@@ -100,17 +100,17 @@ end
     @test abs(periodic_integral(Q, U)) <= 100 * eps(T) * norm(U, Inf) * Lx * Ly
     @test abs(sum(U)) / length(U) <= 100 * eps(T) * norm(U, Inf)
 
-    # Constant-load invariance (kills MU1: dropping [1, 1] zeroing explodes on constant RHS).
+    # Constant-load invariance: dropping the [1, 1] zeroing explodes on a constant RHS.
     U_shifted = solve(p, R .+ T(3.7))
     @test all(isfinite, U_shifted)
     @test norm(U_shifted - U, Inf) <= 64 * eps(T) * max(one(T), norm(U, Inf))
 
-    # Pure constant load must solve to zero (kills MU1 directly).
+    # Pure constant load must solve to zero.
     U_const = solve(p, fill(T(2.5), size(B)))
     @test all(isfinite, U_const)
     @test norm(U_const, Inf) <= 64 * eps(T)
 
-    # Smooth solution accuracy (kills MU2: swapping axis eigenvalues fails on non-square domain).
+    # Smooth solution accuracy on a non-square domain (sensitive to axis-eigenvalue swaps).
     s = Spline(B, U)
     pts = [(Lx * T(i) / 7, Ly * T(j) / 9) for i in 1:6, j in 1:8]
     err = maximum(pt -> abs(s(pt) - u_exact(pt[1], pt[2])), pts)
@@ -170,7 +170,7 @@ end
         r_proj = project_periodic_rhs(Q, R, W)
         @test backward_error(K, r_proj, W.(vec(U))) <= 100 * eps(T)
 
-        # Mean-free L2 integral on graded periodic mesh (kills MU1 on eigen path).
+        # Mean-free L2 integral on graded periodic mesh (eigen path).
         @test abs(periodic_integral(Q, U)) <= 100 * eps(T) * norm(U, Inf) * Lx * Ly
 
         # Adding a constant function load (M1*1)*(M2*1)' leaves solution unchanged.
@@ -212,7 +212,7 @@ end
         @test s((T(0.4), T(2.1))) == zero(T)
     end
 
-    # Degree-3 asymmetric Dirichlet polynomial u(x, y) = x(1-x)y^2(1-y) on [0, 1]^2 (kills MU2).
+    # Degree-3 asymmetric Dirichlet polynomial u(x, y) = x(1-x)y^2(1-y) on [0, 1]^2.
     u_poly(x, y) = x * (one(x) - x) * y^2 * (one(y) - y)
     f_poly(x, y) = 2 * y^2 * (one(y) - y) + x * (one(x) - x) * (6 * y - 2)
     bx3 = BSplineBasis(UniformMesh(7, (zero(T), one(T))), 3, Dirichlet())
@@ -375,7 +375,7 @@ end
     m1 = UniformMesh(8, (zero(T), one(T)))
     m2 = UniformMesh(10, (zero(T), one(T)))
 
-    # Singular non-periodic 2D bases (kills MU3).
+    # Singular non-periodic 2D bases.
     singular_combos = (
         (Free(), Free()),
         (Neumann(), Neumann()),
@@ -390,7 +390,7 @@ end
         @test_throws r"^ArgumentError: .*singular" PoissonSolverSpline(B)
     end
 
-    # DimensionMismatch guards on both FFT and Eigen paths (kills MU4).
+    # DimensionMismatch guards on both FFT and Eigen paths.
     B_fft = BSplineBasis(m1, 2, Periodic()) ⊗ BSplineBasis(m2, 2, Periodic())
     B_eig = BSplineBasis(m1, 2, Dirichlet()) ⊗ BSplineBasis(m2, 2, Dirichlet())
     for B in (B_fft, B_eig)
@@ -488,13 +488,13 @@ end
                     end
                     @test backward_error(A, rhs_w, W.(u)) <= 100 * eps(T)
 
-                    # Limit case (0, 1) matches PoissonSolverSpline (kills MU5 / MU6).
+                    # Limit case (0, 1) matches PoissonSolverSpline.
                     if iszero(α) && β == 1.0
                         u_p = solve(PoissonSolverSpline(b), r)
                         @test isapprox(u, u_p; rtol = 16 * eps(T))
                     end
 
-                    # Limit case (1, 0) matches mass_solve! (kills MU5 / MU6).
+                    # Limit case (1, 0) matches mass_solve!.
                     if α == 1.0 && iszero(β)
                         mop = mass_operator(mass_matrix(q), b; kernel = :reject)
                         u_m = similar(r)
@@ -503,7 +503,7 @@ end
                     end
                 end
 
-                # Constant mode exactness when α > 0 (kills MU8 in 1D).
+                # Constant mode exactness when α > 0.
                 if polynomial_reproduction(b) >= 0
                     h_pos = HelmholtzSolverSpline(b, T(1.5), T(0.04))
                     r_const = T(1.5) .* (mass_matrix(q) * ones(T, n))
@@ -595,13 +595,13 @@ end
                     @test eltype(u_v) === T
                     @test isapprox(u_v, vec(U); rtol = 8 * eps(T))
 
-                    # Limit (0, 1) matches PoissonSolverSpline (kills MU6 / MU5).
+                    # Limit (0, 1) matches PoissonSolverSpline.
                     if iszero(α) && β == 1.0
                         U_p = solve(PoissonSolverSpline(B), R)
                         @test isapprox(U, U_p; rtol = 16 * eps(T))
                     end
 
-                    # Limit (1, 0) matches mass solve (kills MU5 / MU6).
+                    # Limit (1, 0) matches mass solve.
                     if α == 1.0 && iszero(β)
                         u_m = similar(vec(R))
                         mass_solve!(u_m, mass_operator(Q), vec(R))
@@ -609,7 +609,7 @@ end
                     end
                 end
 
-                # Constant mode exactness when α > 0 (kills MU8 in 2D on both FFT and Eigen paths).
+                # Constant mode exactness when α > 0 in 2D on both FFT and Eigen paths.
                 # Also check small α / β = 1e-3 so any unpinned Float32 graded-mesh round-off in
                 # λ1[1] or λ2[1] causes a large error on mode (1, 1).
                 b1, b2 = bases(B)
@@ -648,7 +648,7 @@ end
         @test isapprox(U1, solve(h, R1); rtol = 8 * eps(T))
     end
 
-    # Parameter guards and rejected inputs (kills MU7).
+    # Parameter guards and rejected inputs.
     @testset "rejected parameters and dimensions" begin
         b1 = BSplineBasis(UniformMesh(10, (zero(T), one(T))), 2, Periodic())
         B2 = b1 ⊗ BSplineBasis(UniformMesh(12, (zero(T), one(T))), 2, Periodic())
@@ -789,7 +789,7 @@ end
             @test isapprox(p(x0, y0, (0, 1)), uy(x0, y0); atol = T(1e-2))
             @test isapprox(p(x0, y0, (1, 1)), uxy(x0, y0); atol = T(5e-2))
 
-            # In-place update! and PoissonSolution share the coefficients matrix (kills MU9).
+            # In-place update! and PoissonSolution share the coefficients matrix.
             c_shared = copy(coefficients(p))
             sol_shared = PoissonSolvers.PoissonSolution(B, c_shared)
             @test coefficients(sol_shared) === c_shared

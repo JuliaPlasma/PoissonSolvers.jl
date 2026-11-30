@@ -111,3 +111,14 @@
   solver, and 1D/2D `HelmholtzSolverSpline`.
 - **kind:** docs
 - **found:** 2026-11-30
+
+### K10 · A 2D spline solve with right-hand side entries near `floatmax` returns non-finite values.
+
+- **location:** `src/poisson_spline_2d.jl:161`
+- **evidence:** `solve(s, fill(floatmax(T) / 2, size(s)))` returns non-finite (`NaN`/`Inf`)
+  entries in both `Float64` and `Float32` on both the 2D `rfft` and 2D eigendecomposition paths
+  (for both `PoissonSolverSpline` and `HelmholtzSolverSpline`), because `rfft` and the matrix
+  products in `_apply_operator_2d!` sum `n1 * n2` entries past `floatmax(T)`. Rescaling the
+  right-hand side before `solve!` avoids the overflow.
+- **kind:** found late
+- **found:** 2026-11-30
