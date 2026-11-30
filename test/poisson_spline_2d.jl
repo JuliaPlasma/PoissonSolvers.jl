@@ -83,6 +83,10 @@ end
     R = loadvector(p, f_exact)
     @test eltype(R) === T
     @test size(R) == size(B)
+    R_tup = loadvector(p, pt -> f_exact(pt[1], pt[2]))
+    @test eltype(R_tup) === T
+    @test size(R_tup) == size(B)
+    @test isapprox(R_tup, R; rtol = 8 * eps(T))
 
     U = solve(p, R)
     @test eltype(U) === T
@@ -421,6 +425,19 @@ end
             good_vec, p, view(long, 2:N))
         @test_throws r"^DimensionMismatch: 2D solver expects" solve!(
             view(long, 2:N), p, good_vec)
+
+        # Non-1-based offset arrays rejected for both matrix and vector buffers.
+        off_mat = view(zeros(T, n1 + 2, n2 + 2),
+            Base.IdentityUnitRange(2:(n1 + 1)), Base.IdentityUnitRange(2:(n2 + 1)))
+        off_vec = view(zeros(T, N + 2), Base.IdentityUnitRange(2:(N + 1)))
+        @test_throws r"^ArgumentError: offset arrays are not supported" solve!(
+            off_mat, p, good_mat)
+        @test_throws r"^ArgumentError: offset arrays are not supported" solve!(
+            good_mat, p, off_mat)
+        @test_throws r"^ArgumentError: offset arrays are not supported" solve!(
+            off_vec, p, good_vec)
+        @test_throws r"^ArgumentError: offset arrays are not supported" solve!(
+            good_vec, p, off_vec)
     end
 end
 
@@ -494,12 +511,18 @@ end
                     @test norm(u_const .- one(T), Inf) <= 100 * eps(T)
                 end
 
-                # Callable RHS in 1D Helmholtz.
+                # Callable RHS in 1D Helmholtz, including cross-precision return type.
                 h_c = HelmholtzSolverSpline(b, 1.0, 0.04)
                 f1(x) = sin(2 * T(π) * x / T(1.7)) + T(0.5)
+                f1_other(x) = T === Float32 ? Float64(f1(x)) : Float32(f1(x))
                 u_f = solve(h_c, f1)
                 @test eltype(u_f) === T
                 @test isapprox(u_f, solve(h_c, loadvector(h_c, f1)); rtol = 8 * eps(T))
+                r_fo = discretise(h_c, f1_other)
+                u_fo = solve(h_c, f1_other)
+                @test eltype(r_fo) === T
+                @test eltype(u_fo) === T
+                @test isapprox(u_fo, u_f; rtol = T === Float32 ? 8 * eps(T) : 1e-5)
             end
         end
     end
@@ -606,17 +629,23 @@ end
             end
         end
 
-        # Callable RHS in 2D Helmholtz (both 2-arg and 1-arg).
+        # Callable RHS in 2D Helmholtz (both 2-arg and 1-arg, for solve and loadvector).
         B = BSplineBasis(UniformMesh(10, (zero(T), Lx)), 2, Periodic()) ⊗
             BSplineBasis(UniformMesh(12, (zero(T), Ly)), 2, Periodic())
         h = HelmholtzSolverSpline(B, 1.0, 0.04)
         f2(x, y) = sin(2 * T(π) * x / Lx) * cos(2 * T(π) * y / Ly) + one(T)
         f1(pt) = f2(pt[1], pt[2])
+        R2 = loadvector(h, f2)
+        R1 = loadvector(h, f1)
+        @test eltype(R2) === T && eltype(R1) === T
+        @test size(R2) == size(B) && size(R1) == size(B)
+        @test isapprox(R1, R2; rtol = 8 * eps(T))
         U2 = solve(h, f2)
         U1 = solve(h, f1)
         @test eltype(U2) === T && eltype(U1) === T
         @test isapprox(U2, U1; rtol = 8 * eps(T))
-        @test isapprox(U2, solve(h, loadvector(h, f2)); rtol = 8 * eps(T))
+        @test isapprox(U2, solve(h, R2); rtol = 8 * eps(T))
+        @test isapprox(U1, solve(h, R1); rtol = 8 * eps(T))
     end
 
     # Parameter guards and rejected inputs (kills MU7).
@@ -630,10 +659,33 @@ end
             end
         end
         if T === Float32
-            # Float64 value that overflows to Inf32 must also be rejected.
-            @test_throws r"^ArgumentError: HelmholtzSolverSpline" HelmholtzSolverSpline(b1, 1e40, 1.0)
-            @test_throws r"^ArgumentError: HelmholtzSolverSpline" HelmholtzSolverSpline(B2, 1e40, 1.0)
+            # Float64 values that overflow to Inf32 or underflow to 0f0 must be rejected.
+            @test_throws r"^ArgumentError: HelmholtzSolverSpline requires finite α and β in Float32" HelmholtzSolverSpline(
+                b1, 1e40, 1.0)
+            @test_throws r"^ArgumentError: HelmholtzSolverSpline requires finite α and β in Float32" HelmholtzSolverSpline(
+                B2, 1e40, 1.0)
+            @test_throws r"^ArgumentError: HelmholtzSolverSpline parameter underflowed to zero" HelmholtzSolverSpline(
+                b1, 1e-46, 1.0)
+            @test_throws r"^ArgumentError: HelmholtzSolverSpline parameter underflowed to zero" HelmholtzSolverSpline(
+                B2, 1e-46, 1.0)
+            @test_throws r"^ArgumentError: HelmholtzSolverSpline parameter underflowed to zero" HelmholtzSolverSpline(
+                b1, 1.0, 1e-46)
+            @test_throws r"^ArgumentError: HelmholtzSolverSpline parameter underflowed to zero" HelmholtzSolverSpline(
+                B2, 1.0, 1e-46)
+        else
+            tiny = big(10.0)^-400
+            @test_throws r"^ArgumentError: HelmholtzSolverSpline parameter underflowed to zero" HelmholtzSolverSpline(
+                b1, tiny, 1.0)
+            @test_throws r"^ArgumentError: HelmholtzSolverSpline parameter underflowed to zero" HelmholtzSolverSpline(
+                B2, tiny, 1.0)
+            @test_throws r"^ArgumentError: HelmholtzSolverSpline parameter underflowed to zero" HelmholtzSolverSpline(
+                b1, 1.0, tiny)
+            @test_throws r"^ArgumentError: HelmholtzSolverSpline parameter underflowed to zero" HelmholtzSolverSpline(
+                B2, 1.0, tiny)
         end
+        # Signed negative zero is zero and accepted when the other parameter is positive.
+        @test iszero(HelmholtzSolverSpline(b1, -zero(T), one(T)).α)
+        @test iszero(HelmholtzSolverSpline(B2, one(T), -zero(T)).β)
 
         # Singular α == 0 on Free x Free.
         bf = BSplineBasis(UniformMesh(8, (zero(T), one(T))), 2, Free())
@@ -720,6 +772,17 @@ end
             @test p(x0, y0, (0, 1)) == p((x0, y0), (0, 1))
             @test p(x0, y0, (1, 0)) == derivative(p, 1)((x0, y0))
             @test p(x0, y0, (0, 1)) == derivative(p, 2)((x0, y0))
+
+            # Mixed coordinate types and non-Int derivative tuples.
+            @test @inferred(p(0, y0)) === p(zero(T), y0)
+            @test @inferred(p(x0, 0)) === p(x0, zero(T))
+            @test @inferred(p((0, y0))) === p(zero(T), y0)
+            @test @inferred(p((x0, 0))) === p(x0, zero(T))
+            @test @inferred(p(0, 0)) === p(zero(T), zero(T))
+            @test @inferred(p(x0, y0, (Int32(1), Int32(0)))) === p(x0, y0, (1, 0))
+            @test @inferred(p((x0, y0), (Int32(0), Int32(1)))) === p(x0, y0, (0, 1))
+            @test @inferred(p(0, y0, (Int32(1), Int64(0)))) === p(zero(T), y0, (1, 0))
+            @test @inferred(p((0, y0), (Int32(1), Int64(0)))) === p(zero(T), y0, (1, 0))
 
             @test isapprox(p(x0, y0), u(x0, y0); atol = T(1e-3))
             @test isapprox(p(x0, y0, (1, 0)), ux(x0, y0); atol = T(1e-2))

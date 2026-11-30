@@ -47,18 +47,18 @@ function (p::Potential{PT, ST, <:AbstractVector})(x::AbstractArray, d::Integer) 
 end
 
 function (p::Potential{PT, ST, <:AbstractMatrix})(x::Real, y::Real) where {PT, ST}
-    p.potential((x, y))
+    p.potential(promote(x, y))
 end
 function (p::Potential{PT, ST, <:AbstractMatrix})(pt::NTuple{2, Real}) where {PT, ST}
-    p.potential(pt)
+    p.potential(promote(pt[1], pt[2]))
 end
 function (p::Potential{PT, ST, <:AbstractMatrix})(
         x::Real, y::Real, d::NTuple{2, Integer}) where {PT, ST}
-    p.potential((x, y), d)
+    p.potential(promote(x, y), (Int(d[1]), Int(d[2])))
 end
 function (p::Potential{PT, ST, <:AbstractMatrix})(
         pt::NTuple{2, Real}, d::NTuple{2, Integer}) where {PT, ST}
-    p.potential(pt, d)
+    p.potential(promote(pt[1], pt[2]), (Int(d[1]), Int(d[2])))
 end
 
 derivative(p::Potential, d = 1) = derivative(p.potential, d)

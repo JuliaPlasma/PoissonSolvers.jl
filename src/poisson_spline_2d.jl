@@ -158,83 +158,33 @@ function _build_spline_operator_2d(
     end
 end
 
-function _apply_operator_2d!(out::Matrix{DT}, op::SplineOperator2DFFT{DT},
-        rhs::Matrix{DT}) where {DT}
-    mul!(op.buf, op.plan, rhs)
-    op.buf .*= op.inv_eig
-    mul!(out, op.iplan, op.buf)
-    return out
-end
-
-function _apply_operator_2d!(out::Matrix{DT}, op::SplineOperator2DFFT{DT},
-        rhs::AbstractVecOrMat) where {DT}
-    copyto!(op.work, rhs)
-    mul!(op.buf, op.plan, op.work)
-    op.buf .*= op.inv_eig
-    mul!(out, op.iplan, op.buf)
-    return out
-end
-
-function _apply_operator_2d!(out::AbstractVecOrMat, op::SplineOperator2DFFT{DT},
-        rhs::Matrix{DT}) where {DT}
-    mul!(op.buf, op.plan, rhs)
-    op.buf .*= op.inv_eig
-    mul!(op.work, op.iplan, op.buf)
-    copyto!(out, op.work)
-    return out
-end
-
 function _apply_operator_2d!(out::AbstractVecOrMat, op::SplineOperator2DFFT{DT},
         rhs::AbstractVecOrMat) where {DT}
-    copyto!(op.work, rhs)
-    mul!(op.buf, op.plan, op.work)
+    rhs_mat = rhs isa Matrix{DT} ? rhs : copyto!(op.work, rhs)
+    mul!(op.buf, op.plan, rhs_mat)
     op.buf .*= op.inv_eig
-    mul!(op.work, op.iplan, op.buf)
-    copyto!(out, op.work)
-    return out
-end
-
-function _apply_operator_2d!(out::StridedMatrix{DT}, op::SplineOperator2DEigen{DT},
-        rhs::StridedMatrix{DT}) where {DT}
-    mul!(op.W1, transpose(op.V1), rhs)
-    mul!(op.W2, op.W1, op.V2)
-    op.W2 .*= op.inv_eig
-    mul!(op.W1, op.V1, op.W2)
-    mul!(out, op.W1, transpose(op.V2))
-    return out
-end
-
-function _apply_operator_2d!(out::StridedMatrix{DT}, op::SplineOperator2DEigen{DT},
-        rhs::AbstractVecOrMat) where {DT}
-    copyto!(op.W2, rhs)
-    mul!(op.W1, transpose(op.V1), op.W2)
-    mul!(op.W2, op.W1, op.V2)
-    op.W2 .*= op.inv_eig
-    mul!(op.W1, op.V1, op.W2)
-    mul!(out, op.W1, transpose(op.V2))
-    return out
-end
-
-function _apply_operator_2d!(out::AbstractVecOrMat, op::SplineOperator2DEigen{DT},
-        rhs::StridedMatrix{DT}) where {DT}
-    mul!(op.W1, transpose(op.V1), rhs)
-    mul!(op.W2, op.W1, op.V2)
-    op.W2 .*= op.inv_eig
-    mul!(op.W1, op.V1, op.W2)
-    mul!(op.W2, op.W1, transpose(op.V2))
-    copyto!(out, op.W2)
+    if out isa Matrix{DT}
+        mul!(out, op.iplan, op.buf)
+    else
+        mul!(op.work, op.iplan, op.buf)
+        copyto!(out, op.work)
+    end
     return out
 end
 
 function _apply_operator_2d!(out::AbstractVecOrMat, op::SplineOperator2DEigen{DT},
         rhs::AbstractVecOrMat) where {DT}
-    copyto!(op.W2, rhs)
-    mul!(op.W1, transpose(op.V1), op.W2)
+    rhs_mat = rhs isa StridedMatrix{DT} ? rhs : copyto!(op.W2, rhs)
+    mul!(op.W1, transpose(op.V1), rhs_mat)
     mul!(op.W2, op.W1, op.V2)
     op.W2 .*= op.inv_eig
     mul!(op.W1, op.V1, op.W2)
-    mul!(op.W2, op.W1, transpose(op.V2))
-    copyto!(out, op.W2)
+    if out isa StridedMatrix{DT}
+        mul!(out, op.W1, transpose(op.V2))
+    else
+        mul!(op.W2, op.W1, transpose(op.V2))
+        copyto!(out, op.W2)
+    end
     return out
 end
 
@@ -308,23 +258,4 @@ function _potential_coeffs(b::TensorProductBasis{DT, 2}, solver,
 end
 
 basis(p::PoissonSolverSpline2D) = basis(p.quadrature)
-Base.size(p::PoissonSolverSpline2D) = size(basis(p.quadrature))
-function Base.size(p::PoissonSolverSpline2D, d::Integer)
-    d < 1 && throw(BoundsError(size(p), d))
-    return d <= 2 ? size(p)[d] : 1
-end
 Base.length(p::PoissonSolverSpline2D) = nbasis(basis(p.quadrature))
-
-loadvector(p::PoissonSolverSpline2D, f::F) where {F} = _loadvector_2d(p.quadrature, f)
-discretise(p::PoissonSolverSpline2D, f::F) where {F} = _discretise_2d(p.quadrature, f)
-
-function solve!(result::AbstractVecOrMat, p::PoissonSolverSpline2D, rhs::AbstractVecOrMat)
-    return _solve_2d!(result, size(p), p.operator, rhs)
-end
-
-function solve!(coeffs::AbstractMatrix, p::PoissonSolverSpline2D,
-        rhs::F) where {F <: Base.Callable}
-    return solve!(coeffs, p, discretise(p, rhs))
-end
-
-solve(p::PoissonSolverSpline2D, rhs::AbstractMatrix) = solve!(similar(rhs), p, rhs)

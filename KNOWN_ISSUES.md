@@ -63,3 +63,51 @@
   PR #43.
 - **kind:** upstream
 - **found:** 2026-11-02
+
+### K6 · Unscaled Galerkin operators overflow or underflow at extreme parameter or domain scales.
+
+- **location:** `src/poisson_spline_2d.jl:115`
+- **evidence:** `HelmholtzSolverSpline` and 2D `PoissonSolverSpline` assemble unscaled Galerkin
+  operators `α * M + β * K` and invert eigenvalues directly. At extreme scales outside the normal
+  domain: `HelmholtzSolverSpline(BSplineBasis(UniformMesh(8, (0.0f0, 1.0f0)), 2, Free()) ⊗
+  BSplineBasis(UniformMesh(8, (0.0f0, 1.0f0)), 2, Free()), floatmin(Float32), 1.0f0)` returns
+  non-finite (`Inf`) entries on `solve(h, ones(Float32, 10, 10))`; `HelmholtzSolverSpline` with
+  `β = floatmax(Float32) / 2` on a 1D `Dirichlet()` basis produces `NaN`; and a 2D `Float32`
+  uniform periodic `HelmholtzSolverSpline` on domain `(0.0f0, 1.0f-20)` produces non-finite solve
+  outputs (and `PosDefException` on the 2D `eigen` path). Rescaling by `max(α, β)` or normalising
+  domain length before assembly would widen the dynamic range.
+- **kind:** found late
+- **found:** 2026-11-30
+
+### K7 · A 1D `Float32` periodic `HelmholtzSolverSpline` with small `α / β` is rejected by `SimpleSplines`.
+
+- **location:** `src/helmholtz_spline.jl:63`
+- **evidence:** `HelmholtzSolverSpline(BSplineBasis(UniformMesh(16, (0.0f0, 1.0f0)), 2, Periodic()),
+  1.0f-4, 1.0f0)` throws `ArgumentError: the circulant mass matrix has a zero eigenvalue and is not
+  invertible; pass kernel = :project to solve in the complement of the kernel instead` inside
+  `SimpleSplines._reciprocal_eigenvalues`, because `SimpleSplines` treats eigenvalues below
+  `n * eps(T) * maximum(abs, ĉ)` as zero even when `α > 0` makes the operator strictly positive
+  definite. The fix is upstream in `SimpleSplines`.
+- **kind:** upstream
+- **found:** 2026-11-30; K2
+
+### K8 · 2D `solve` with a mismatched RHS element type silently narrows floats and throws `InexactError` on integers.
+
+- **location:** `src/helmholtz_spline.jl:116`
+- **evidence:** Matching 1D `solve(p::PoissonSolver, rhs::AbstractVector) = solve!(similar(rhs), p, rhs)`
+  in `src/poisson.jl:68`, 2D `solve(p::_SplineSolver2D, rhs::AbstractMatrix)` writes into
+  `similar(rhs)` through `DT`-typed scratch arrays. On a `Float32` 2D periodic `PoissonSolverSpline`
+  `p32`, `solve(p32, randn(Float64, size(p32)))` returns a `Matrix{Float64}` whose entries equal
+  `Float64.(solve(p32, Float32.(rhs)))` (maximum difference `0.0`), while
+  `solve(p32, [i == 1 ? 1 : 0 for i in 1:8, j in 1:8])` throws `InexactError` inside `copyto!`.
+- **kind:** found late
+- **found:** 2026-11-30
+
+### K9 · `README.md` still describes only one-dimensional solvers.
+
+- **location:** `README.md:8`
+- **evidence:** `README.md:8` reads ``Solvers for the one-dimensional Poisson equation `-Δϕ = ρ`,
+  with two backends:``, omitting `PoissonSolverMatrixFree`, the 2D tensor-product B-spline Poisson
+  solver, and 1D/2D `HelmholtzSolverSpline`.
+- **kind:** docs
+- **found:** 2026-11-30

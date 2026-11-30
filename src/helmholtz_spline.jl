@@ -7,6 +7,10 @@ function _validate_helmholtz_params(::Type{DT}, α::Real, β::Real) where {DT}
         throw(ArgumentError(
             "HelmholtzSolverSpline requires finite α and β in $DT not both zero; " *
             "got α = $α_dt, β = $β_dt"))
+    ((!iszero(α) && iszero(α_dt)) || (!iszero(β) && iszero(β_dt))) &&
+        throw(ArgumentError(
+            "HelmholtzSolverSpline parameter underflowed to zero in $DT; " *
+            "got α = $α, β = $β"))
     return iszero(α_dt) ? zero(DT) : α_dt, iszero(β_dt) ? zero(DT) : β_dt
 end
 
@@ -72,15 +76,11 @@ end
 const HelmholtzSolverSpline1D{DT} = HelmholtzSolverSpline{DT, <:SplineQuadrature{DT}}
 const HelmholtzSolverSpline2D{DT} = HelmholtzSolverSpline{
     DT, <:TensorProductQuadrature{DT, 2}}
+const _SplineSolver2D{DT} = Union{
+    PoissonSolverSpline2D{DT}, HelmholtzSolverSpline2D{DT}}
 
 basis(p::HelmholtzSolverSpline) = basis(p.quadrature)
 Base.length(p::HelmholtzSolverSpline) = nbasis(basis(p.quadrature))
-
-Base.size(p::HelmholtzSolverSpline2D) = size(basis(p.quadrature))
-function Base.size(p::HelmholtzSolverSpline2D, d::Integer)
-    d < 1 && throw(BoundsError(size(p), d))
-    return d <= 2 ? size(p)[d] : 1
-end
 
 function loadvector(p::HelmholtzSolverSpline1D, f)
     q = p.quadrature
@@ -95,16 +95,22 @@ function solve!(result::AbstractVector, p::HelmholtzSolverSpline1D, rhs::Abstrac
     return result
 end
 
-loadvector(p::HelmholtzSolverSpline2D, f::F) where {F} = _loadvector_2d(p.quadrature, f)
-discretise(p::HelmholtzSolverSpline2D, f::F) where {F} = _discretise_2d(p.quadrature, f)
+Base.size(p::_SplineSolver2D) = size(basis(p.quadrature))
+function Base.size(p::_SplineSolver2D, d::Integer)
+    d < 1 && throw(BoundsError(size(p), d))
+    return d <= 2 ? size(p)[d] : 1
+end
 
-function solve!(result::AbstractVecOrMat, p::HelmholtzSolverSpline2D, rhs::AbstractVecOrMat)
+loadvector(p::_SplineSolver2D, f::F) where {F} = _loadvector_2d(p.quadrature, f)
+discretise(p::_SplineSolver2D, f::F) where {F} = _discretise_2d(p.quadrature, f)
+
+function solve!(result::AbstractVecOrMat, p::_SplineSolver2D, rhs::AbstractVecOrMat)
     return _solve_2d!(result, size(p), p.operator, rhs)
 end
 
-function solve!(coeffs::AbstractMatrix, p::HelmholtzSolverSpline2D,
+function solve!(coeffs::AbstractMatrix, p::_SplineSolver2D,
         rhs::F) where {F <: Base.Callable}
     return solve!(coeffs, p, discretise(p, rhs))
 end
 
-solve(p::HelmholtzSolverSpline2D, rhs::AbstractMatrix) = solve!(similar(rhs), p, rhs)
+solve(p::_SplineSolver2D, rhs::AbstractMatrix) = solve!(similar(rhs), p, rhs)
