@@ -42,7 +42,7 @@ makes it worth keeping. The record proper begins with the section below.
 ### Changed
 
 - **The `SimpleSplines` lower bound rises to `0.4`** (`SimpleSplines = "0.4, 0.5"`, from
-  `"0.2, 0.3, 0.4, 0.5"`), because 2D solves require `TensorProductQuadrature` and `contract!`.
+  `"0.2, 0.3, 0.4, 0.5"`), because 2D solves require `TensorProductQuadrature` and `contract`.
   The Julia floor stays at `1.12`.
 
 ## [0.7.1] — 2026-11-25
