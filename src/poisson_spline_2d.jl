@@ -174,12 +174,12 @@ end
 
 function _apply_operator_2d!(out::AbstractVecOrMat, op::SplineOperator2DEigen{DT},
         rhs::AbstractVecOrMat) where {DT}
-    rhs_mat = rhs isa StridedMatrix{DT} ? rhs : copyto!(op.W2, rhs)
+    rhs_mat = rhs isa Matrix{DT} ? rhs : copyto!(op.W2, rhs)
     mul!(op.W1, transpose(op.V1), rhs_mat)
     mul!(op.W2, op.W1, op.V2)
     op.W2 .*= op.inv_eig
     mul!(op.W1, op.V1, op.W2)
-    if out isa StridedMatrix{DT}
+    if out isa Matrix{DT}
         mul!(out, op.W1, transpose(op.V2))
     else
         mul!(op.W2, op.W1, transpose(op.V2))
@@ -232,6 +232,10 @@ by 1D generalised eigendecomposition along each axis in ``O(N^{3/2})`` time.
 (axis-1-fastest) `AbstractVector` buffers of length `nbasis(b)`, supports aliased `out === rhs`,
 and allocates zero bytes on preallocated arrays. Because the solver holds internal scratch
 buffers, it is not reentrant across tasks: give each task its own solver.
+
+A function right-hand side `f` is called as `f(x, y)` when it has a method for two arguments of
+the element type, and as `f((x, y))` otherwise. A function with both methods, such as
+`LinearAlgebra.norm`, is therefore called as `f(x, y)`.
 
 When both axes are periodic, the constant mode is deflated so the returned solution is
 mean-free. Any other combination where both axes represent constants (such as `Free() ⊗ Free()`,

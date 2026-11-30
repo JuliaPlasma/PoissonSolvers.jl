@@ -79,21 +79,9 @@
 - **kind:** found late
 - **found:** 2026-11-30
 
-### K7 · A 1D `Float32` periodic `HelmholtzSolverSpline` with small `α / β` is rejected by `SimpleSplines`.
-
-- **location:** `src/helmholtz_spline.jl:63`
-- **evidence:** `HelmholtzSolverSpline(BSplineBasis(UniformMesh(16, (0.0f0, 1.0f0)), 2, Periodic()),
-  1.0f-4, 1.0f0)` throws `ArgumentError: the circulant mass matrix has a zero eigenvalue and is not
-  invertible; pass kernel = :project to solve in the complement of the kernel instead` inside
-  `SimpleSplines._reciprocal_eigenvalues`, because `SimpleSplines` treats eigenvalues below
-  `n * eps(T) * maximum(abs, ĉ)` as zero even when `α > 0` makes the operator strictly positive
-  definite. The fix is upstream in `SimpleSplines`.
-- **kind:** upstream
-- **found:** 2026-11-30; K2
-
 ### K8 · 2D `solve` with a mismatched RHS element type silently narrows floats and throws `InexactError` on integers.
 
-- **location:** `src/helmholtz_spline.jl:116`
+- **location:** `src/helmholtz_spline.jl:171`
 - **evidence:** Matching 1D `solve(p::PoissonSolver, rhs::AbstractVector) = solve!(similar(rhs), p, rhs)`
   in `src/poisson.jl:68`, 2D `solve(p::_SplineSolver2D, rhs::AbstractMatrix)` writes into
   `similar(rhs)` through `DT`-typed scratch arrays. On a `Float32` 2D periodic `PoissonSolverSpline`

@@ -146,6 +146,8 @@ end
     @test eltype(U_f2) === T && eltype(U_f1) === T && eltype(U_fo) === T
     @test isapprox(U_f2, U; rtol = 8 * eps(T))
     @test isapprox(U_f1, U; rtol = 8 * eps(T))
+    # Widening Float32 samples is exact; narrowing Float64 samples rounds them to Float32.
+    @test isapprox(U_fo, U; rtol = T === Float32 ? 8 * eps(T) : 1e-5)
 end
 
 @testset "2D graded periodic Poisson ($T)" for T in (Float64, Float32)
@@ -525,6 +527,19 @@ end
                 @test isapprox(u_fo, u_f; rtol = T === Float32 ? 8 * eps(T) : 1e-5)
             end
         end
+
+        # A small α / β on a uniform periodic basis keeps its positive constant mode.
+        for (n, deg) in ((16, 2), (17, 3))
+            b = BSplineBasis(UniformMesh(n, (zero(T), one(T))), deg, Periodic())
+            q = SplineQuadrature(b)
+            α = T === Float32 ? 1.0f-4 : 1.0e-12
+            h = HelmholtzSolverSpline(b, α, one(T))
+            A = W(T(α)) * W.(Matrix(mass_matrix(q))) + W.(Matrix(stiffness_matrix(q)))
+            r = randn(T, n)
+            @test backward_error(A, W.(r), W.(solve(h, r))) <= 100 * eps(T)
+            u_const = solve(h, T(α) .* (mass_matrix(q) * ones(T, n)))
+            @test norm(u_const .- one(T), Inf) <= 100 * eps(T)
+        end
     end
 
     # 2D Helmholtz across uniform periodic, graded periodic, Dirichlet, mixed, and Free x Neumann.
@@ -783,6 +798,12 @@ end
             @test @inferred(p((x0, y0), (Int32(0), Int32(1)))) === p(x0, y0, (0, 1))
             @test @inferred(p(0, y0, (Int32(1), Int64(0)))) === p(zero(T), y0, (1, 0))
             @test @inferred(p((0, y0), (Int32(1), Int64(0)))) === p(zero(T), y0, (1, 0))
+            @test isapprox(
+                derivative(p, (Int32(1), Int32(0)))((x0, y0)), p(x0, y0, (1, 0));
+                rtol = 8 * eps(T))
+            @test isapprox(
+                derivative(p, (Int32(0), Int64(1)))((x0, y0)), p(x0, y0, (0, 1));
+                rtol = 8 * eps(T))
 
             @test isapprox(p(x0, y0), u(x0, y0); atol = T(1e-3))
             @test isapprox(p(x0, y0, (1, 0)), ux(x0, y0); atol = T(1e-2))
@@ -823,6 +844,14 @@ end
             @test coefficients(p) === c_ref
             @test all(iszero, coefficients(p))
             @test p(x0, y0) == zero(T)
+
+            # Default update!(p) solves from a nonzero stored rhs(p), not from the last argument.
+            copyto!(rhs(p), R)
+            @test update!(p, T(2) .* R) === p
+            @test update!(p) === p
+            @test coefficients(p) === c_ref
+            @test isapprox(coefficients(p), coefficients(p_mat); rtol = 8 * eps(T))
+            @test isapprox(p(x0, y0), u(x0, y0); atol = T(1e-3))
         end
     end
 
@@ -850,17 +879,23 @@ end
             buf = randn(T, N + 4)
             v_in = view(buf, 2:(N + 1))
             v_out = view(similar(buf), 3:(N + 2))
+            n1, n2 = size(B)
+            S_in = view(randn(T, 2n1, n2), 1:2:(2n1), :)
+            S_out = view(zeros(T, 2n1, n2), 1:2:(2n1), :)
 
             @test @inferred(solve!(U_mat, solver, R_mat)) isa Matrix{T}
             @test @inferred(solve!(U_vec, solver, R_vec)) isa Vector{T}
             @test @inferred(solve!(v_out, solver, v_in)) === v_out
             @test @inferred(solve!(U_mat, solver, U_mat)) === U_mat
+            @test @inferred(solve!(S_out, solver, S_in)) === S_out
+            @test isapprox(S_out, solve(solver, copy(S_in)); rtol = 8 * eps(T))
 
             if measured()
                 @test allocations(solve!, U_mat, solver, R_mat) == 0
                 @test allocations(solve!, U_vec, solver, R_vec) == 0
                 @test allocations(solve!, v_out, solver, v_in) == 0
                 @test allocations(solve!, U_mat, solver, U_mat) == 0
+                @test allocations(solve!, S_out, solver, S_in) == 0
             end
             @test allocations((u, s, r) -> similar(r), U_mat, solver, R_mat) > 0
         end

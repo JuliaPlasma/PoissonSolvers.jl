@@ -45,3 +45,14 @@ end
         @test isapprox(u_h, ones(DT, size(B)); atol = 100 * eps(DT))
     end
 end
+
+@testset "the 1D uniform periodic Helmholtz spline solver builds and solves beside FFTA" begin
+    for DT in (Float32, Float64)
+        b = BSplineBasis(UniformMesh(7, (DT(0), DT(1))), 2, Periodic())
+        h = HelmholtzSolverSpline(b, DT(1.5), DT(0.04))
+        @test eltype(h) === DT
+        u = solve(h, x -> DT(1.5))
+        @test eltype(u) === DT
+        @test isapprox(u, ones(DT, length(h)); atol = 100 * eps(DT))
+    end
+end

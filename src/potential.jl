@@ -62,6 +62,10 @@ function (p::Potential{PT, ST, <:AbstractMatrix})(
 end
 
 derivative(p::Potential, d = 1) = derivative(p.potential, d)
+function derivative(p::Potential{PT, ST, <:AbstractMatrix},
+        d::NTuple{2, Integer}) where {PT, ST <: PoissonSolver}
+    derivative(p.potential, (Int(d[1]), Int(d[2])))
+end
 
 """
     rhs(p::Potential)
@@ -84,7 +88,7 @@ function, as for [`solve!`](@ref). The new coefficients are written into the arr
 already holds, so the result is visible through `p` without anything being rebuilt.
 
 With an array — the stored [`rhs`](@ref) buffer in particular — nothing is allocated. A function
-is sampled onto a fresh array first, which allocates one per call.
+allocates on every call: it is sampled and assembled into a fresh load array first.
 """
 function update!(p::Potential, rhs = p.rhs)
     solve!(coefficients(p), p.solver, rhs)

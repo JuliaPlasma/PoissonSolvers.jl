@@ -85,11 +85,14 @@ if isdefined(JET, :JET_AVAILABLE) ? JET.JET_AVAILABLE :
         for B in (b1_p ⊗ b2_p, b1_d ⊗ b2_d)
             N = nbasis(B)
             V2 = typeof(view(zeros(T, N + 4), 2:(N + 1)))
+            n1, n2 = size(B)
+            S2 = typeof(view(zeros(T, 2n1, n2), 1:2:(2n1), :))
             for p2 in (PoissonSolverSpline(B), HelmholtzSolverSpline(B, T(1.0), T(0.04))),
                 types in ((Matrix{T}, typeof(p2), Matrix{T}),
                     (Vector{T}, typeof(p2), Vector{T}),
                     (Matrix{T}, typeof(p2), Vector{T}),
-                    (V2, typeof(p2), V2))
+                    (V2, typeof(p2), V2),
+                    (S2, typeof(p2), S2))
 
                 @test isempty(JET.get_reports(JET.report_opt(solve!, types; target_modules = m)))
             end
