@@ -1,0 +1,110 @@
+function _validate_helmholtz_params(::Type{DT}, α::Real, β::Real) where {DT}
+    (isfinite(α) && isfinite(β) && α >= 0 && β >= 0) || throw(ArgumentError(
+        "HelmholtzSolverSpline requires finite non-negative α and β; got α = $α, β = $β"))
+    α_dt = DT(α)
+    β_dt = DT(β)
+    (isfinite(α_dt) && isfinite(β_dt) && (α_dt > zero(DT) || β_dt > zero(DT))) ||
+        throw(ArgumentError(
+            "HelmholtzSolverSpline requires finite α and β in $DT not both zero; " *
+            "got α = $α_dt, β = $β_dt"))
+    return iszero(α_dt) ? zero(DT) : α_dt, iszero(β_dt) ? zero(DT) : β_dt
+end
+
+@doc raw"""
+    HelmholtzSolverSpline(basis, α, β)
+
+A 1D or 2D B-spline Galerkin solver for the screened Poisson / Helmholtz equation
+
+```math
+(\alpha \mathbb{M} + \beta \mathbb{K}) \hat{u} = r
+```
+
+on a 1D `AbstractBSplineBasis` or a 2D `TensorProductBasis{T, 2}`, with `α` and `β` converted to
+`eltype(basis)`.
+
+`α` and `β` must be finite, non-negative, and not both zero. When `α > 0`, the operator is
+strictly positive definite, so every boundary condition (`Periodic()`, `Dirichlet()`, `Free()`,
+`Neumann()`, and all 2D combinations) is accepted without constant-mode deflation. When `α == 0`,
+the same singularity and periodic-deflation rules as [`PoissonSolverSpline`](@ref) apply.
+
+In 2D, uniform periodic bases are inverted by 2D `rfft` and all other combinations by 1D
+generalised eigendecomposition along each axis. [`solve!`](@ref) accepts both `AbstractMatrix`
+buffers of `size(basis)` and flat column-major `AbstractVector` buffers of length `nbasis(basis)`,
+and allocates zero bytes on preallocated arrays for all 2D bases and for 1D uniform periodic and
+bounded bases. Because the solver holds internal scratch buffers, it is not reentrant across
+tasks: give each task its own solver.
+"""
+struct HelmholtzSolverSpline{DT, QT, OP} <: PoissonSolver{DT}
+    quadrature::QT
+    operator::OP
+    α::DT
+    β::DT
+
+    function HelmholtzSolverSpline(b::AbstractBSplineBasis{DT}, α::Real, β::Real) where {DT}
+        α_dt, β_dt = _validate_helmholtz_params(DT, α, β)
+        if iszero(α_dt)
+            checkbasis(b)
+            kernel = kernelmode(b)
+        else
+            kernel = :reject
+        end
+        q = SplineQuadrature(b)
+        A = if iszero(α_dt)
+            β_dt * stiffness_matrix(q)
+        elseif iszero(β_dt)
+            α_dt * mass_matrix(q)
+        else
+            α_dt * mass_matrix(q) + β_dt * stiffness_matrix(q)
+        end
+        op = mass_operator(A, b; kernel)
+        return new{DT, typeof(q), typeof(op)}(q, op, α_dt, β_dt)
+    end
+
+    function HelmholtzSolverSpline(b::TensorProductBasis{DT, 2}, α::Real, β::Real) where {DT}
+        α_dt, β_dt = _validate_helmholtz_params(DT, α, β)
+        deflate = iszero(α_dt) ? _checkbasis2d(b) : false
+        q = TensorProductQuadrature(b)
+        op = _build_spline_operator_2d(q, α_dt, β_dt, deflate)
+        return new{DT, typeof(q), typeof(op)}(q, op, α_dt, β_dt)
+    end
+end
+
+const HelmholtzSolverSpline1D{DT} = HelmholtzSolverSpline{DT, <:SplineQuadrature{DT}}
+const HelmholtzSolverSpline2D{DT} = HelmholtzSolverSpline{
+    DT, <:TensorProductQuadrature{DT, 2}}
+
+basis(p::HelmholtzSolverSpline) = basis(p.quadrature)
+Base.length(p::HelmholtzSolverSpline) = nbasis(basis(p.quadrature))
+
+Base.size(p::HelmholtzSolverSpline2D) = size(basis(p.quadrature))
+function Base.size(p::HelmholtzSolverSpline2D, d::Integer)
+    d < 1 && throw(BoundsError(size(p), d))
+    return d <= 2 ? size(p)[d] : 1
+end
+
+function loadvector(p::HelmholtzSolverSpline1D, f)
+    q = p.quadrature
+    return basis_values(q, 0) * (quadrature_weights(q) .* f.(quadrature_nodes(q)))
+end
+
+discretise(p::HelmholtzSolverSpline1D{DT}, f) where {DT} = loadvector(p, x -> DT(f(x)))
+
+function solve!(result::AbstractVector, p::HelmholtzSolverSpline1D, rhs::AbstractVector)
+    checklengths(result, p, rhs)
+    mass_solve!(result, p.operator, rhs)
+    return result
+end
+
+loadvector(p::HelmholtzSolverSpline2D, f::F) where {F} = _loadvector_2d(p.quadrature, f)
+discretise(p::HelmholtzSolverSpline2D, f::F) where {F} = _discretise_2d(p.quadrature, f)
+
+function solve!(result::AbstractVecOrMat, p::HelmholtzSolverSpline2D, rhs::AbstractVecOrMat)
+    return _solve_2d!(result, size(p), p.operator, rhs)
+end
+
+function solve!(coeffs::AbstractMatrix, p::HelmholtzSolverSpline2D,
+        rhs::F) where {F <: Base.Callable}
+    return solve!(coeffs, p, discretise(p, rhs))
+end
+
+solve(p::HelmholtzSolverSpline2D, rhs::AbstractMatrix) = solve!(similar(rhs), p, rhs)

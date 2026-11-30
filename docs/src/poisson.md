@@ -6,13 +6,18 @@ CurrentModule = PoissonSolvers
 
 Solve
 ```math
-- \Delta \phi(x) = f(x)
+- \Delta \phi = f
 ```
-in one dimension, with a spectral or a matrix-free finite-difference solver on a uniform periodic
-grid, or with a B-spline Galerkin solver. A [`Potential`](@ref) pairs the solution with the
-solver that produced it, so that it can be re-solved in place as the source changes.
+in one dimension (with a spectral or matrix-free finite-difference solver on a uniform periodic
+grid, or with a B-spline Galerkin solver), or in two dimensions on a tensor-product B-spline
+basis, as well as the 1D and 2D screened Poisson / Helmholtz problem
+``(\alpha - \beta \Delta) u = f`` via [`HelmholtzSolverSpline`](@ref). A [`Potential`](@ref)
+pairs the solution with the solver that produced it, so that it can be re-solved in place as the
+source changes.
 
-Evaluate a potential with `p(x)`, and its `d`-th derivative with `p(x, d)`.
+Evaluate a 1D potential with `p(x)` and its `d`-th derivative with `p(x, d)`. Evaluate a 2D
+potential with `p(x, y)` or `p((x, y))`, and partial derivatives with `p(x, y, (dx, dy))` or
+`p((x, y), (dx, dy))`.
 
 ```@example 1
 using Plots
@@ -104,4 +109,44 @@ exactly:
 
 ```@example 1
 p(domain[begin]), p(domain[end])
+```
+
+## 2D Tensor-Product B-Spline Solver
+
+Pass a 2D `SimpleSplines.TensorProductBasis{T, 2}` to [`PoissonSolverSpline`](@ref) or
+[`Potential`](@ref) to solve ``-\Delta \phi = \rho`` in two dimensions. When both axes are uniform
+periodic, the discrete stiffness system is inverted directly by 2D `rfft`; on all other
+combinations (Dirichlet, mixed periodic–Dirichlet, Neumann–Dirichlet, or graded meshes), it is
+inverted by 1D generalised eigendecomposition along each axis.
+
+Both `AbstractMatrix` buffers of `size(basis)` and flat column-major (axis-1-fastest)
+`AbstractVector` buffers of length `nbasis(basis)` are accepted by [`solve!`](@ref) and
+[`update!`](@ref) with zero allocations on preallocated arrays.
+
+```julia
+using PoissonSolvers
+using SimpleSplines
+
+bx = BSplineBasis(UniformMesh(16, (0.0, 2.0)), 3, Periodic())
+by = BSplineBasis(UniformMesh(16, (0.0, 1.0)), 3, Dirichlet())
+B = bx ⊗ by
+
+p = Potential(B, (x, y) -> (π^2 + π^2) * sin(π * x) * sin(π * y))
+p(0.5, 0.5)              # evaluates ϕ(0.5, 0.5)
+p((0.5, 0.5), (1, 0))    # evaluates ∂x ϕ(0.5, 0.5)
+```
+
+## Helmholtz B-Spline Solver
+
+[`HelmholtzSolverSpline`](@ref) solves ``(\alpha \mathbb{M} + \beta \mathbb{K}) \hat{u} = r`` on
+1D `AbstractBSplineBasis` and 2D `TensorProductBasis{T, 2}` bases for finite non-negative `α` and
+`β` not both zero. When `α > 0`, the operator is strictly positive definite and accepts all
+boundary conditions (`Periodic()`, `Dirichlet()`, `Free()`, and `Neumann()`) without constant-mode
+deflation; when `α == 0`, the same singularity and periodic-deflation rules as
+[`PoissonSolverSpline`](@ref) apply.
+
+```@example 1
+h = HelmholtzSolverSpline(PeriodicBasisSpline(domain, 5, 32), 1.0, 0.04)
+u = solve(h, x -> (1.0 + 0.04 * 4π^2) * sin(2π * x))
+PoissonSolvers.PoissonSolution(basis(h), u)(0.25)
 ```

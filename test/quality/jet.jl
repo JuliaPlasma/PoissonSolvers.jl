@@ -1,5 +1,7 @@
 using JET
 using PoissonSolvers
+using PoissonSolvers: update!
+using SimpleSplines
 using Test
 
 # Static optimisation analysis of two hot paths that the tests assert with `@allocated`, `solve!`
@@ -62,6 +64,40 @@ if isdefined(JET, :JET_AVAILABLE) ? JET.JET_AVAILABLE :
                 (V, typeof(p), typeof(other)))
 
             @test isempty(JET.get_reports(JET.report_opt(solve!, types; target_modules = m)))
+        end
+    end
+
+    # test/poisson_spline_2d.jl: 2D PoissonSolverSpline (FFT and Eigen), 1D and 2D
+    # HelmholtzSolverSpline, and 2D Potential update! at both element types.
+    for T in (Float32, Float64)
+        domain = T.((0.0, 1.0))
+        b1_p = BSplineBasis(UniformMesh(10, domain), 2, Periodic())
+        b1_d = BSplineBasis(UniformMesh(10, domain), 2, Dirichlet())
+        b2_p = BSplineBasis(UniformMesh(12, domain), 3, Periodic())
+        b2_d = BSplineBasis(UniformMesh(12, domain), 3, Dirichlet())
+
+        for h1 in (HelmholtzSolverSpline(b1_p, T(1.0), T(0.04)),
+            HelmholtzSolverSpline(b1_d, T(1.0), T(0.04)))
+            @test isempty(JET.get_reports(JET.report_opt(solve!,
+                (Vector{T}, typeof(h1), Vector{T}); target_modules = m)))
+        end
+
+        for B in (b1_p ⊗ b2_p, b1_d ⊗ b2_d)
+            N = nbasis(B)
+            V2 = typeof(view(zeros(T, N + 4), 2:(N + 1)))
+            for p2 in (PoissonSolverSpline(B), HelmholtzSolverSpline(B, T(1.0), T(0.04))),
+                types in ((Matrix{T}, typeof(p2), Matrix{T}),
+                    (Vector{T}, typeof(p2), Vector{T}),
+                    (Matrix{T}, typeof(p2), Vector{T}),
+                    (V2, typeof(p2), V2))
+
+                @test isempty(JET.get_reports(JET.report_opt(solve!, types; target_modules = m)))
+            end
+
+            pot2 = Potential(B)
+            for types in ((typeof(pot2), Matrix{T}), (typeof(pot2), Vector{T}), (typeof(pot2),))
+                @test isempty(JET.get_reports(JET.report_opt(update!, types; target_modules = m)))
+            end
         end
     end
 else

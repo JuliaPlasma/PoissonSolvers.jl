@@ -1,0 +1,834 @@
+using LinearAlgebra
+using PoissonSolvers
+using PoissonSolvers: discretise, loadvector, ndofs, rhs, update!
+using Random
+using SimpleSplines
+using Test
+
+Random.seed!(2026)
+
+# Concrete-argument function barriers for zero-allocation checks, after one warm-up call.
+allocations(f::F, a::A) where {F, A} = (f(a); @allocated f(a))
+allocations(f::F, a::A, b::B) where {F, A, B} = (f(a, b); @allocated f(a, b))
+allocations(f::F, a::A, b::B, c::C) where {F, A, B, C} = (f(a, b, c); @allocated f(a, b, c))
+
+# Skipped where a run instruments coverage.
+measured() = Base.JLOptions().code_coverage == 0
+
+# Normwise backward error of A * u = b evaluated in widened precision.
+function backward_error(A::AbstractMatrix{W}, b::AbstractVector{W},
+        u::AbstractVector{W}) where {W}
+    denom = opnorm(A, Inf) * norm(u, Inf) + norm(b, Inf)
+    return iszero(denom) ? norm(b - A * u, Inf) : norm(b - A * u, Inf) / denom
+end
+
+function kronecker_operators(Q::TensorProductQuadrature{T, 2}, ::Type{W}) where {T, W}
+    q1, q2 = quadratures(Q)
+    M1 = W.(Matrix(mass_matrix(q1)))
+    M2 = W.(Matrix(mass_matrix(q2)))
+    K1 = W.(Matrix(stiffness_matrix(q1)))
+    K2 = W.(Matrix(stiffness_matrix(q2)))
+    return kron(M2, M1), kron(M2, K1) + kron(K2, M1)
+end
+
+function periodic_integral(Q::TensorProductQuadrature{T, 2}, U::AbstractMatrix{T}) where {T}
+    q1, q2 = quadratures(Q)
+    M1 = Matrix(mass_matrix(q1))
+    M2 = Matrix(mass_matrix(q2))
+    return sum(M1 * U * transpose(M2))
+end
+
+# Project a 2D periodic RHS onto the range of K (orthogonal to constants in l2 for the Galerkin
+# residual: c is orthogonal to K*u, and M*1 has constant-mode mass L1*L2).
+function project_periodic_rhs(Q::TensorProductQuadrature{T, 2}, R::AbstractMatrix,
+        ::Type{W}) where {T, W}
+    q1, q2 = quadratures(Q)
+    M1 = W.(Matrix(mass_matrix(q1)))
+    M2 = W.(Matrix(mass_matrix(q2)))
+    n1, n2 = size(R)
+    m_ones = vec((M1 * ones(W, n1)) * transpose(M2 * ones(W, n2)))
+    r = W.(vec(R))
+    # Constant vector 1 is the null vector of K; subtract (1' r / 1' m_ones) * m_ones.
+    return r .- (sum(r) / sum(m_ones)) .* m_ones
+end
+
+@testset "2D uniform periodic Poisson ($T)" for T in (Float64, Float32)
+    W = widen(T)
+    Lx, Ly = T(2.3), T(3.1)
+    bx = BSplineBasis(UniformMesh(10, (zero(T), Lx)), 2, Periodic())
+    by = BSplineBasis(UniformMesh(14, (zero(T), Ly)), 3, Periodic())
+    B = bx ⊗ by
+    Q = TensorProductQuadrature(B)
+
+    p = PoissonSolverSpline(B)
+    @test p isa PoissonSolver{T}
+    @test typeof(PoissonSolver(B)) === typeof(p)
+    @test eltype(p) === T
+    @test basis(p) === B
+    @test size(p) == size(B) == (10, 14)
+    @test size(p, 1) == 10 && size(p, 2) == 14 && size(p, 3) == 1
+    @test_throws r"^BoundsError: attempt to access" size(p, 0)
+    @test length(p) == nbasis(B) == 140
+    @test ndofs(B) == nbasis(B)
+
+    _, K = kronecker_operators(Q, W)
+
+    # Smooth non-separable periodic solution with distinct x and y frequencies and domain lengths.
+    kx = T(2) * T(π) / Lx
+    ky = T(2) * T(π) / Ly
+    u_exact(x, y) = sin(kx * x) * cos(ky * y) + T(0.5) * cos(2 * kx * x) * sin(ky * y)
+    f_exact(x, y) = (kx^2 + ky^2) * sin(kx * x) * cos(ky * y) +
+                    T(0.5) * (4 * kx^2 + ky^2) * cos(2 * kx * x) * sin(ky * y)
+
+    R = loadvector(p, f_exact)
+    @test eltype(R) === T
+    @test size(R) == size(B)
+
+    U = solve(p, R)
+    @test eltype(U) === T
+    @test size(U) == size(B)
+
+    # Backward error against sparse/Kronecker direct reference.
+    r_proj = project_periodic_rhs(Q, R, W)
+    @test backward_error(K, r_proj, W.(vec(U))) <= 100 * eps(T)
+
+    # Mean-free gauge: integral and coefficient mean vanish on uniform periodic mesh.
+    @test abs(periodic_integral(Q, U)) <= 100 * eps(T) * norm(U, Inf) * Lx * Ly
+    @test abs(sum(U)) / length(U) <= 100 * eps(T) * norm(U, Inf)
+
+    # Constant-load invariance (kills MU1: dropping [1, 1] zeroing explodes on constant RHS).
+    U_shifted = solve(p, R .+ T(3.7))
+    @test all(isfinite, U_shifted)
+    @test norm(U_shifted - U, Inf) <= 64 * eps(T) * max(one(T), norm(U, Inf))
+
+    # Pure constant load must solve to zero (kills MU1 directly).
+    U_const = solve(p, fill(T(2.5), size(B)))
+    @test all(isfinite, U_const)
+    @test norm(U_const, Inf) <= 64 * eps(T)
+
+    # Smooth solution accuracy (kills MU2: swapping axis eigenvalues fails on non-square domain).
+    s = Spline(B, U)
+    pts = [(Lx * T(i) / 7, Ly * T(j) / 9) for i in 1:6, j in 1:8]
+    err = maximum(pt -> abs(s(pt) - u_exact(pt[1], pt[2])), pts)
+    @test err < T(2e-2)
+
+    # Scale invariance across wide range of magnitudes.
+    for scale in (T(1e-6), one(T), T(1e6))
+        R_s = scale .* R
+        U_s = solve(p, R_s)
+        @test eltype(U_s) === T
+        @test backward_error(K, project_periodic_rhs(Q, R_s, W), W.(vec(U_s))) <=
+              100 * eps(T)
+    end
+
+    # Odd grid sizes on both axes (exercises odd-length axis-2 real-symmetric FFT unfolding).
+    B_odd = BSplineBasis(UniformMesh(9, (zero(T), Lx)), 2, Periodic()) ⊗
+            BSplineBasis(UniformMesh(13, (zero(T), Ly)), 3, Periodic())
+    Q_odd = TensorProductQuadrature(B_odd)
+    p_odd = PoissonSolverSpline(B_odd)
+    _, K_odd = kronecker_operators(Q_odd, W)
+    R_odd = randn(T, size(B_odd))
+    U_odd = solve(p_odd, R_odd)
+    @test eltype(U_odd) === T
+    @test backward_error(K_odd, project_periodic_rhs(Q_odd, R_odd, W), W.(vec(U_odd))) <=
+          100 * eps(T)
+
+    # Function RHS: both 2-arg f(x, y) and 1-arg f((x, y)), including cross-precision return type.
+    f_tuple(pt) = f_exact(pt[1], pt[2])
+    f_other(x, y) = T === Float32 ? Float64(f_exact(x, y)) : Float32(f_exact(x, y))
+    U_f2 = solve(p, f_exact)
+    U_f1 = solve(p, f_tuple)
+    U_fo = solve(p, f_other)
+    @test eltype(U_f2) === T && eltype(U_f1) === T && eltype(U_fo) === T
+    @test isapprox(U_f2, U; rtol = 8 * eps(T))
+    @test isapprox(U_f1, U; rtol = 8 * eps(T))
+end
+
+@testset "2D graded periodic Poisson ($T)" for T in (Float64, Float32)
+    W = widen(T)
+    Lx, Ly = T(1.9), T(2.7)
+    # Graded x Graded and Uniform x Graded both select the 1D eigendecomposition path.
+    for (mx, my) in ((GradedMesh(10, (zero(T), Lx)), GradedMesh(12, (zero(T), Ly))),
+        (UniformMesh(10, (zero(T), Lx)), GradedMesh(12, (zero(T), Ly))))
+        bx = BSplineBasis(mx, 2, Periodic())
+        by = BSplineBasis(my, 3, Periodic())
+        B = bx ⊗ by
+        Q = TensorProductQuadrature(B)
+        p = PoissonSolverSpline(B)
+        @test eltype(p) === T
+
+        _, K = kronecker_operators(Q, W)
+        R = randn(T, size(B))
+        U = solve(p, R)
+        @test eltype(U) === T
+        @test all(isfinite, U)
+
+        r_proj = project_periodic_rhs(Q, R, W)
+        @test backward_error(K, r_proj, W.(vec(U))) <= 100 * eps(T)
+
+        # Mean-free L2 integral on graded periodic mesh (kills MU1 on eigen path).
+        @test abs(periodic_integral(Q, U)) <= 100 * eps(T) * norm(U, Inf) * Lx * Ly
+
+        # Adding a constant function load (M1*1)*(M2*1)' leaves solution unchanged.
+        q1, q2 = quadratures(Q)
+        M1 = Matrix(mass_matrix(q1))
+        M2 = Matrix(mass_matrix(q2))
+        R_const = (M1 * ones(T, size(B, 1))) * transpose(M2 * ones(T, size(B, 2)))
+        U_const = solve(p, R_const)
+        @test all(isfinite, U_const)
+        @test norm(U_const, Inf) <= 100 * eps(T)
+        U_shifted = solve(p, R .+ T(3.1) .* R_const)
+        @test norm(U_shifted - U, Inf) <= 100 * eps(T) * max(one(T), norm(U, Inf))
+    end
+end
+
+@testset "2D Dirichlet Poisson, asymmetric polynomial and convergence ($T)" for T in (Float64, Float32)
+    W = widen(T)
+
+    # Exact Kronecker reference across degrees p in 1:4 on non-square domain.
+    for deg in 1:4
+        bx = BSplineBasis(UniformMesh(8, (zero(T), T(1.3))), deg, Dirichlet())
+        by = BSplineBasis(UniformMesh(10, (zero(T), T(2.1))), deg, Dirichlet())
+        B = bx ⊗ by
+        Q = TensorProductQuadrature(B)
+        p = PoissonSolverSpline(B)
+        @test eltype(p) === T
+
+        _, K = kronecker_operators(Q, W)
+        R = randn(T, size(B))
+        U = solve(p, R)
+        @test eltype(U) === T
+        @test backward_error(K, W.(vec(R)), W.(vec(U))) <= 100 * eps(T)
+
+        # Boundary condition holds identically on all four edges.
+        s = Spline(B, U)
+        @test s((zero(T), T(0.5))) == zero(T)
+        @test s((T(1.3), T(0.5))) == zero(T)
+        @test s((T(0.4), zero(T))) == zero(T)
+        @test s((T(0.4), T(2.1))) == zero(T)
+    end
+
+    # Degree-3 asymmetric Dirichlet polynomial u(x, y) = x(1-x)y^2(1-y) on [0, 1]^2 (kills MU2).
+    u_poly(x, y) = x * (one(x) - x) * y^2 * (one(y) - y)
+    f_poly(x, y) = 2 * y^2 * (one(y) - y) + x * (one(x) - x) * (6 * y - 2)
+    bx3 = BSplineBasis(UniformMesh(7, (zero(T), one(T))), 3, Dirichlet())
+    by3 = BSplineBasis(UniformMesh(9, (zero(T), one(T))), 3, Dirichlet())
+    B3 = bx3 ⊗ by3
+    p3 = PoissonSolverSpline(B3)
+    U3 = solve(p3, f_poly)
+    @test eltype(U3) === T
+    s3 = Spline(B3, U3)
+    xs = range(T(0.1), T(0.9); length = 7)
+    ys = range(T(0.1), T(0.9); length = 9)
+    max_err = maximum(abs(s3((x, y)) - u_poly(x, y)) for x in xs, y in ys)
+    @test max_err <= 100 * eps(T)
+
+    # Must-fail control: transposed evaluation grid fails by > 1e-2.
+    max_err_transposed = maximum(abs(s3((y, x)) - u_poly(x, y)) for x in xs, y in ys)
+    @test max_err_transposed > T(1e-2)
+
+    # Convergence order >= p + 1 - 0.3 for p in 1:4 on periodic and Dirichlet smooth solutions.
+    # For Float32 p=4, h^5 reaches Float32 round-off before n=32, so check Float32 on coarser
+    # meshes where truncation error dominates round-off.
+    u_per(x, y) = sin(T(2) * T(π) * x) * cos(T(2) * T(π) * y)
+    f_per(x, y) = T(8) * T(π)^2 * sin(T(2) * T(π) * x) * cos(T(2) * T(π) * y)
+    u_dir(x, y) = sin(T(π) * x) * sin(T(2) * T(π) * y)
+    f_dir(x, y) = T(5) * T(π)^2 * sin(T(π) * x) * sin(T(2) * T(π) * y)
+    eval_pts = [(T(i) / 13, T(j) / 13) for i in 1:12, j in 1:12]
+
+    for (bc, u_ex, f_ex) in ((Periodic(), u_per, f_per), (Dirichlet(), u_dir, f_dir))
+        for deg in 1:4
+            ns = if T === Float32 && deg == 4
+                bc isa Periodic ? (6, 12) : (4, 8)
+            elseif T === Float32 && deg == 3
+                (6, 12)
+            else
+                (8, 16)
+            end
+            errs = map(ns) do n
+                b = BSplineBasis(UniformMesh(n, (zero(T), one(T))), deg, bc)
+                B = b ⊗ b
+                s = Spline(B, solve(PoissonSolverSpline(B), f_ex))
+                maximum(pt -> abs(s(pt) - u_ex(pt[1], pt[2])), eval_pts)
+            end
+            rate = log2(errs[1] / errs[2])
+            @test rate >= deg + 1 - 0.3
+        end
+    end
+end
+
+@testset "2D mixed boundary conditions ($T)" for T in (Float64, Float32)
+    W = widen(T)
+    Lx, Ly = T(1.7), T(2.3)
+    m1 = UniformMesh(8, (zero(T), Lx))
+    m2 = UniformMesh(10, (zero(T), Ly))
+
+    combos = (
+        ("Periodic x Dirichlet", Periodic(), Dirichlet()),
+        ("Dirichlet x Periodic", Dirichlet(), Periodic()),
+        ("Dirichlet x Neumann", Dirichlet(), Neumann()),
+        ("Neumann x Dirichlet", Neumann(), Dirichlet()),
+        ("Free x Dirichlet", Free(), Dirichlet())
+    )
+
+    for (label, bc1, bc2) in combos
+        @testset "$label" begin
+            B = BSplineBasis(m1, 2, bc1) ⊗ BSplineBasis(m2, 3, bc2)
+            Q = TensorProductQuadrature(B)
+            p = PoissonSolverSpline(B)
+            @test eltype(p) === T
+
+            _, K = kronecker_operators(Q, W)
+            R = randn(T, size(B))
+            U = solve(p, R)
+            @test eltype(U) === T
+            @test backward_error(K, W.(vec(R)), W.(vec(U))) <= 100 * eps(T)
+
+            # Non-singular: adding a constant load changes the answer.
+            U_shift = solve(p, R .+ one(T))
+            @test norm(U_shift - U, Inf) > T(1e-3)
+        end
+    end
+end
+
+@testset "2D buffer shapes, views, aliasing and NaN ($T)" for T in (Float64, Float32)
+    B_fft = BSplineBasis(UniformMesh(8, (zero(T), T(1.7))), 2, Periodic()) ⊗
+            BSplineBasis(UniformMesh(12, (zero(T), T(2.3))), 3, Periodic())
+    B_eig = BSplineBasis(UniformMesh(8, (zero(T), T(1.7))), 2, Dirichlet()) ⊗
+            BSplineBasis(UniformMesh(12, (zero(T), T(2.3))), 3, Dirichlet())
+
+    for (label, B) in (("FFT", B_fft), ("Eigen", B_eig))
+        @testset "$label" begin
+            p = PoissonSolverSpline(B)
+            n1, n2 = size(B)
+            N = nbasis(B)
+            R_mat = randn(T, n1, n2)
+            R_vec = vec(copy(R_mat))
+
+            U_ref = solve(p, R_mat)
+            @test U_ref isa Matrix{T}
+
+            # Flat vector solve and solve!.
+            u_vec = solve(p, R_vec)
+            @test u_vec isa Vector{T}
+            @test isapprox(u_vec, vec(U_ref); rtol = 8 * eps(T))
+
+            u_out = fill(T(7), N)
+            @test solve!(u_out, p, R_vec) === u_out
+            @test isapprox(u_out, vec(U_ref); rtol = 8 * eps(T))
+
+            # Contiguous offset SubArray vector views for both out and rhs.
+            big_in = fill(T(99), N + 5)
+            big_out = fill(T(77), N + 5)
+            v_in = view(big_in, 3:(N + 2))
+            v_out = view(big_out, 4:(N + 3))
+            copyto!(v_in, R_vec)
+            @test solve!(v_out, p, v_in) === v_out
+            @test isapprox(v_out, vec(U_ref); rtol = 8 * eps(T))
+
+            # 2D offset SubArray matrix views.
+            M_big_in = fill(T(99), n1 + 2, n2 + 2)
+            M_big_out = fill(T(77), n1 + 2, n2 + 2)
+            M_in = view(M_big_in, 2:(n1 + 1), 2:(n2 + 1))
+            M_out = view(M_big_out, 2:(n1 + 1), 2:(n2 + 1))
+            copyto!(M_in, R_mat)
+            @test solve!(M_out, p, M_in) === M_out
+            @test isapprox(M_out, U_ref; rtol = 8 * eps(T))
+
+            # Mixed matrix/vector out and rhs.
+            U_from_vec = Matrix{T}(undef, n1, n2)
+            @test solve!(U_from_vec, p, R_vec) === U_from_vec
+            @test isapprox(U_from_vec, U_ref; rtol = 8 * eps(T))
+
+            u_from_mat = Vector{T}(undef, N)
+            @test solve!(u_from_mat, p, R_mat) === u_from_mat
+            @test isapprox(u_from_mat, vec(U_ref); rtol = 8 * eps(T))
+
+            # Aliased out === rhs for matrix, vector, and offset view.
+            A_mat = copy(R_mat)
+            @test solve!(A_mat, p, A_mat) === A_mat
+            @test isapprox(A_mat, U_ref; rtol = 8 * eps(T))
+
+            A_vec = copy(R_vec)
+            @test solve!(A_vec, p, A_vec) === A_vec
+            @test isapprox(A_vec, vec(U_ref); rtol = 8 * eps(T))
+
+            copyto!(v_in, R_vec)
+            @test solve!(v_in, p, v_in) === v_in
+            @test isapprox(v_in, vec(U_ref); rtol = 8 * eps(T))
+
+            # NaN propagation without throwing.
+            R_nan = copy(R_mat)
+            R_nan[2, 3] = T(NaN)
+            U_nan = solve(p, R_nan)
+            @test eltype(U_nan) === T
+            @test any(isnan, U_nan)
+        end
+    end
+end
+
+@testset "2D Poisson rejected inputs ($T)" for T in (Float64, Float32)
+    m1 = UniformMesh(8, (zero(T), one(T)))
+    m2 = UniformMesh(10, (zero(T), one(T)))
+
+    # Singular non-periodic 2D bases (kills MU3).
+    singular_combos = (
+        (Free(), Free()),
+        (Neumann(), Neumann()),
+        (Periodic(), Free()),
+        (Free(), Periodic()),
+        (Periodic(), Neumann()),
+        (Neumann(), Periodic()),
+        (Free(), Neumann())
+    )
+    for (bc1, bc2) in singular_combos
+        B = BSplineBasis(m1, 2, bc1) ⊗ BSplineBasis(m2, 2, bc2)
+        @test_throws r"^ArgumentError: .*singular" PoissonSolverSpline(B)
+    end
+
+    # DimensionMismatch guards on both FFT and Eigen paths (kills MU4).
+    B_fft = BSplineBasis(m1, 2, Periodic()) ⊗ BSplineBasis(m2, 2, Periodic())
+    B_eig = BSplineBasis(m1, 2, Dirichlet()) ⊗ BSplineBasis(m2, 2, Dirichlet())
+    for B in (B_fft, B_eig)
+        p = PoissonSolverSpline(B)
+        n1, n2 = size(B)
+        N = nbasis(B)
+        good_mat = zeros(T, n1, n2)
+        good_vec = zeros(T, N)
+
+        # Wrong matrix extents, including transposed (n2, n1) where n1 != n2.
+        for bad_sz in ((n1 + 1, n2), (n1, n2 + 1), (n2, n1))
+            @test_throws r"^DimensionMismatch: 2D solver expects" solve!(
+                zeros(T, bad_sz), p, good_mat)
+            out_untouched = fill(T(42), n1, n2)
+            @test_throws r"^DimensionMismatch: 2D solver expects" solve!(
+                out_untouched, p, zeros(T, bad_sz))
+            @test all(==(T(42)), out_untouched)
+        end
+
+        # Wrong flat-vector lengths and wrong-length views.
+        for bad_n in (N - 1, N + 1)
+            @test_throws r"^DimensionMismatch: 2D solver expects" solve!(
+                zeros(T, bad_n), p, good_vec)
+            out_untouched = fill(T(42), N)
+            @test_throws r"^DimensionMismatch: 2D solver expects" solve!(
+                out_untouched, p, zeros(T, bad_n))
+            @test all(==(T(42)), out_untouched)
+        end
+
+        long = zeros(T, N + 5)
+        @test_throws r"^DimensionMismatch: 2D solver expects" solve!(
+            good_vec, p, view(long, 2:N))
+        @test_throws r"^DimensionMismatch: 2D solver expects" solve!(
+            view(long, 2:N), p, good_vec)
+    end
+end
+
+@testset "1D and 2D HelmholtzSolverSpline ($T)" for T in (Float64, Float32)
+    W = widen(T)
+
+    # 1D Helmholtz across all BCs, degrees 1:3, and parameter regimes.
+    @testset "1D" begin
+        for deg in 1:3
+            m_u = UniformMesh(16, (zero(T), T(1.7)))
+            m_g = GradedMesh(16, (zero(T), T(1.7)))
+            bases_1d = (
+                ("Periodic uniform", BSplineBasis(m_u, deg, Periodic()), true),
+                ("Periodic graded", BSplineBasis(m_g, deg, Periodic()), true),
+                ("Dirichlet", BSplineBasis(m_u, deg, Dirichlet()), false),
+                ("Free", BSplineBasis(m_u, deg, Free()), false),
+                ("Neumann", BSplineBasis(m_u, deg, Neumann()), false)
+            )
+            for (name, b, is_per) in bases_1d
+                q = SplineQuadrature(b)
+                M = W.(Matrix(mass_matrix(q)))
+                K = W.(Matrix(stiffness_matrix(q)))
+                n = nbasis(b)
+                r = randn(T, n)
+
+                for (α, β) in ((1.0, 0.04), (1.0, 0.0), (2.5, 0.0), (0.0, 1.0), (0.0, 2.5),
+                    (2.5, 0.3))
+                    if iszero(α) && !is_per && polynomial_reproduction(b) >= 0
+                        @test_throws r"^ArgumentError: the stiffness matrix of this basis is singular:" HelmholtzSolverSpline(
+                            b, α, β)
+                        continue
+                    end
+                    h = HelmholtzSolverSpline(b, α, β)
+                    @test h isa PoissonSolver{T}
+                    @test eltype(h) === T
+                    @test basis(h) === b
+                    @test length(h) == n
+
+                    u = solve(h, r)
+                    @test eltype(u) === T
+
+                    A = W(T(α)) * M + W(T(β)) * K
+                    rhs_w = W.(r)
+                    if iszero(α) && is_per
+                        # SimpleSplines `mass_operator(..., kernel = :project)` projects
+                        # orthogonally to the constant vector in l2 (`sum(r) / n`).
+                        rhs_w = rhs_w .- sum(rhs_w) / n
+                    end
+                    @test backward_error(A, rhs_w, W.(u)) <= 100 * eps(T)
+
+                    # Limit case (0, 1) matches PoissonSolverSpline (kills MU5 / MU6).
+                    if iszero(α) && β == 1.0
+                        u_p = solve(PoissonSolverSpline(b), r)
+                        @test isapprox(u, u_p; rtol = 16 * eps(T))
+                    end
+
+                    # Limit case (1, 0) matches mass_solve! (kills MU5 / MU6).
+                    if α == 1.0 && iszero(β)
+                        mop = mass_operator(mass_matrix(q), b; kernel = :reject)
+                        u_m = similar(r)
+                        mass_solve!(u_m, mop, r)
+                        @test isapprox(u, u_m; rtol = 16 * eps(T))
+                    end
+                end
+
+                # Constant mode exactness when α > 0 (kills MU8 in 1D).
+                if polynomial_reproduction(b) >= 0
+                    h_pos = HelmholtzSolverSpline(b, T(1.5), T(0.04))
+                    r_const = T(1.5) .* (mass_matrix(q) * ones(T, n))
+                    u_const = solve(h_pos, r_const)
+                    @test norm(u_const .- one(T), Inf) <= 100 * eps(T)
+                end
+
+                # Callable RHS in 1D Helmholtz.
+                h_c = HelmholtzSolverSpline(b, 1.0, 0.04)
+                f1(x) = sin(2 * T(π) * x / T(1.7)) + T(0.5)
+                u_f = solve(h_c, f1)
+                @test eltype(u_f) === T
+                @test isapprox(u_f, solve(h_c, loadvector(h_c, f1)); rtol = 8 * eps(T))
+            end
+        end
+    end
+
+    # 2D Helmholtz across uniform periodic, graded periodic, Dirichlet, mixed, and Free x Neumann.
+    @testset "2D" begin
+        Lx, Ly = T(1.7), T(2.3)
+        for deg in 1:3
+            m1_u = UniformMesh(10, (zero(T), Lx))
+            m2_u = UniformMesh(14, (zero(T), Ly))
+            m1_g = GradedMesh(10, (zero(T), Lx))
+            m2_g = GradedMesh(14, (zero(T), Ly))
+            bases_2d = (
+                ("Uniform Periodic",
+                    BSplineBasis(m1_u, deg, Periodic()) ⊗
+                    BSplineBasis(m2_u, deg, Periodic()),
+                    true),
+                ("Graded Periodic",
+                    BSplineBasis(m1_g, deg, Periodic()) ⊗
+                    BSplineBasis(m2_g, deg, Periodic()),
+                    true),
+                ("Dirichlet",
+                    BSplineBasis(m1_u, deg, Dirichlet()) ⊗
+                    BSplineBasis(m2_u, deg, Dirichlet()),
+                    false),
+                ("Periodic x Dirichlet",
+                    BSplineBasis(m1_u, deg, Periodic()) ⊗
+                    BSplineBasis(m2_u, deg, Dirichlet()),
+                    false),
+                ("Free x Neumann",
+                    BSplineBasis(m1_u, deg, Free()) ⊗ BSplineBasis(m2_u, deg, Neumann()),
+                    false)
+            )
+            for (name, B, is_per_per) in bases_2d
+                Q = TensorProductQuadrature(B)
+                M, K = kronecker_operators(Q, W)
+                R = randn(T, size(B))
+
+                for (α, β) in ((1.0, 0.04), (1.0, 0.0), (2.5, 0.0), (0.0, 1.0), (0.0, 2.5),
+                    (2.5, 0.3))
+                    b1, b2 = bases(B)
+                    if iszero(α) && !is_per_per &&
+                       polynomial_reproduction(b1) >= 0 && polynomial_reproduction(b2) >= 0
+                        @test_throws r"^ArgumentError: the 2D stiffness matrix of this basis is singular:" HelmholtzSolverSpline(
+                            B, α, β)
+                        continue
+                    end
+
+                    h = HelmholtzSolverSpline(B, α, β)
+                    @test h isa PoissonSolver{T}
+                    @test eltype(h) === T
+                    @test basis(h) === B
+                    @test size(h) == size(B)
+                    @test size(h, 1) == size(B, 1) && size(h, 2) == size(B, 2) &&
+                          size(h, 3) == 1
+                    @test_throws r"^BoundsError: attempt to access" size(h, 0)
+                    @test length(h) == nbasis(B)
+
+                    U = solve(h, R)
+                    @test eltype(U) === T
+                    @test size(U) == size(B)
+
+                    A = W(T(α)) * M + W(T(β)) * K
+                    rhs_w = iszero(α) && is_per_per ? project_periodic_rhs(Q, R, W) :
+                            W.(vec(R))
+                    @test backward_error(A, rhs_w, W.(vec(U))) <= 100 * eps(T)
+
+                    # Flat vector solve agrees with matrix solve.
+                    u_v = solve(h, vec(copy(R)))
+                    @test eltype(u_v) === T
+                    @test isapprox(u_v, vec(U); rtol = 8 * eps(T))
+
+                    # Limit (0, 1) matches PoissonSolverSpline (kills MU6 / MU5).
+                    if iszero(α) && β == 1.0
+                        U_p = solve(PoissonSolverSpline(B), R)
+                        @test isapprox(U, U_p; rtol = 16 * eps(T))
+                    end
+
+                    # Limit (1, 0) matches mass solve (kills MU5 / MU6).
+                    if α == 1.0 && iszero(β)
+                        u_m = similar(vec(R))
+                        mass_solve!(u_m, mass_operator(Q), vec(R))
+                        @test isapprox(vec(U), u_m; rtol = 16 * eps(T))
+                    end
+                end
+
+                # Constant mode exactness when α > 0 (kills MU8 in 2D on both FFT and Eigen paths).
+                # Also check small α / β = 1e-3 so any unpinned Float32 graded-mesh round-off in
+                # λ1[1] or λ2[1] causes a large error on mode (1, 1).
+                b1, b2 = bases(B)
+                if polynomial_reproduction(b1) >= 0 && polynomial_reproduction(b2) >= 0
+                    q1, q2 = quadratures(Q)
+                    M_ones = (Matrix(mass_matrix(q1)) * ones(T, size(B, 1))) *
+                             transpose(Matrix(mass_matrix(q2)) * ones(T, size(B, 2)))
+                    for (α_c, β_c, tol) in (
+                        (T(1.5), T(0.04), 100 * eps(T)),
+                        (T(1e-3), one(T), 500 * eps(T))
+                    )
+                        h_pos = HelmholtzSolverSpline(B, α_c, β_c)
+                        U_const = solve(h_pos, α_c .* M_ones)
+                        @test norm(U_const .- one(T), Inf) <= tol
+                    end
+                end
+            end
+        end
+
+        # Callable RHS in 2D Helmholtz (both 2-arg and 1-arg).
+        B = BSplineBasis(UniformMesh(10, (zero(T), Lx)), 2, Periodic()) ⊗
+            BSplineBasis(UniformMesh(12, (zero(T), Ly)), 2, Periodic())
+        h = HelmholtzSolverSpline(B, 1.0, 0.04)
+        f2(x, y) = sin(2 * T(π) * x / Lx) * cos(2 * T(π) * y / Ly) + one(T)
+        f1(pt) = f2(pt[1], pt[2])
+        U2 = solve(h, f2)
+        U1 = solve(h, f1)
+        @test eltype(U2) === T && eltype(U1) === T
+        @test isapprox(U2, U1; rtol = 8 * eps(T))
+        @test isapprox(U2, solve(h, loadvector(h, f2)); rtol = 8 * eps(T))
+    end
+
+    # Parameter guards and rejected inputs (kills MU7).
+    @testset "rejected parameters and dimensions" begin
+        b1 = BSplineBasis(UniformMesh(10, (zero(T), one(T))), 2, Periodic())
+        B2 = b1 ⊗ BSplineBasis(UniformMesh(12, (zero(T), one(T))), 2, Periodic())
+        for b in (b1, B2)
+            for (α, β) in ((-1.0, 1.0), (1.0, -0.1), (0.0, 0.0),
+                (NaN, 1.0), (1.0, NaN), (Inf, 1.0), (1.0, Inf), (-Inf, 1.0))
+                @test_throws r"^ArgumentError: HelmholtzSolverSpline" HelmholtzSolverSpline(b, α, β)
+            end
+        end
+        if T === Float32
+            # Float64 value that overflows to Inf32 must also be rejected.
+            @test_throws r"^ArgumentError: HelmholtzSolverSpline" HelmholtzSolverSpline(b1, 1e40, 1.0)
+            @test_throws r"^ArgumentError: HelmholtzSolverSpline" HelmholtzSolverSpline(B2, 1e40, 1.0)
+        end
+
+        # Singular α == 0 on Free x Free.
+        bf = BSplineBasis(UniformMesh(8, (zero(T), one(T))), 2, Free())
+        @test_throws r"^ArgumentError: the stiffness matrix of this basis is singular:" HelmholtzSolverSpline(
+            bf, 0.0, 1.0)
+        @test_throws r"^ArgumentError: the 2D stiffness matrix of this basis is singular:" HelmholtzSolverSpline(
+            bf ⊗ bf, 0.0, 1.0)
+
+        # DimensionMismatch on 1D and 2D Helmholtz solve!.
+        h1 = HelmholtzSolverSpline(b1, 1.0, 0.04)
+        @test_throws r"^DimensionMismatch: the solver has .* degrees of freedom" solve!(
+            zeros(T, 3), h1, zeros(T, length(h1)))
+        @test_throws r"^DimensionMismatch: the solver has .* degrees of freedom" solve!(
+            zeros(T, length(h1)), h1, zeros(T, 3))
+
+        h2 = HelmholtzSolverSpline(B2, 1.0, 0.04)
+        @test_throws r"^DimensionMismatch: 2D solver expects" solve!(
+            zeros(T, size(B2, 2), size(B2, 1)), h2, zeros(T, size(B2)))
+        @test_throws r"^DimensionMismatch: 2D solver expects" solve!(
+            zeros(T, nbasis(B2) - 1), h2, zeros(T, nbasis(B2)))
+    end
+end
+
+@testset "2D Potential ($T)" for T in (Float64, Float32)
+    Lx, Ly = one(T), one(T)
+    B_per = BSplineBasis(UniformMesh(12, (zero(T), Lx)), 3, Periodic()) ⊗
+            BSplineBasis(UniformMesh(14, (zero(T), Ly)), 3, Periodic())
+    B_dir = BSplineBasis(UniformMesh(12, (zero(T), Lx)), 3, Dirichlet()) ⊗
+            BSplineBasis(UniformMesh(14, (zero(T), Ly)), 3, Dirichlet())
+
+    u_per(x, y) = sin(2 * T(π) * x) * cos(2 * T(π) * y)
+    ux_per(x, y) = 2 * T(π) * cos(2 * T(π) * x) * cos(2 * T(π) * y)
+    uy_per(x, y) = -2 * T(π) * sin(2 * T(π) * x) * sin(2 * T(π) * y)
+    uxy_per(x, y) = -4 * T(π)^2 * cos(2 * T(π) * x) * sin(2 * T(π) * y)
+    f_per(x, y) = 8 * T(π)^2 * sin(2 * T(π) * x) * cos(2 * T(π) * y)
+
+    u_dir(x, y) = sin(T(π) * x) * sin(2 * T(π) * y)
+    ux_dir(x, y) = T(π) * cos(T(π) * x) * sin(2 * T(π) * y)
+    uy_dir(x, y) = 2 * T(π) * sin(T(π) * x) * cos(2 * T(π) * y)
+    uxy_dir(x, y) = 2 * T(π)^2 * cos(T(π) * x) * cos(2 * T(π) * y)
+    f_dir(x, y) = 5 * T(π)^2 * sin(T(π) * x) * sin(2 * T(π) * y)
+
+    for (label, B, u, ux, uy, uxy, f) in (
+        ("Periodic", B_per, u_per, ux_per, uy_per, uxy_per, f_per),
+        ("Dirichlet", B_dir, u_dir, ux_dir, uy_dir, uxy_dir, f_dir)
+    )
+        @testset "$label" begin
+            # Default zero constructor.
+            p0 = Potential(B)
+            @test basis(p0) === B
+            @test coefficients(p0) isa Matrix{T}
+            @test rhs(p0) isa Matrix{T}
+            @test size(coefficients(p0)) == size(B)
+            @test size(rhs(p0)) == size(B)
+            @test all(iszero, coefficients(p0))
+            @test all(iszero, rhs(p0))
+            @test p0(T(0.3), T(0.4)) == zero(T)
+            @test p0((T(0.3), T(0.4))) == zero(T)
+
+            # Construction from 2-arg callable, 1-arg tuple callable, Matrix RHS, and flat Vector RHS.
+            p = Potential(B, f)
+            p_tup = Potential(B, pt -> f(pt[1], pt[2]))
+            R = discretise(p.solver, f)
+            p_mat = Potential(B, R)
+            p_vec = Potential(B, vec(copy(R)))
+
+            for pot in (p, p_tup, p_mat, p_vec)
+                @test coefficients(pot) isa Matrix{T}
+                @test rhs(pot) isa Matrix{T}
+                @test isapprox(coefficients(pot), coefficients(p); rtol = 8 * eps(T))
+            end
+
+            # Point and mixed-derivative evaluation, type stability.
+            x0, y0 = T(0.31), T(0.67)
+            @test @inferred(p(x0, y0)) isa T
+            @test @inferred(p((x0, y0))) isa T
+            @test @inferred(p(x0, y0, (1, 0))) isa T
+            @test @inferred(p((x0, y0), (1, 0))) isa T
+            @test @inferred(p(x0, y0, (0, 1))) isa T
+            @test @inferred(p(x0, y0, (1, 1))) isa T
+
+            @test p(x0, y0) == p((x0, y0))
+            @test p(x0, y0, (1, 0)) == p((x0, y0), (1, 0))
+            @test p(x0, y0, (0, 1)) == p((x0, y0), (0, 1))
+            @test p(x0, y0, (1, 0)) == derivative(p, 1)((x0, y0))
+            @test p(x0, y0, (0, 1)) == derivative(p, 2)((x0, y0))
+
+            @test isapprox(p(x0, y0), u(x0, y0); atol = T(1e-3))
+            @test isapprox(p(x0, y0, (1, 0)), ux(x0, y0); atol = T(1e-2))
+            @test isapprox(p(x0, y0, (0, 1)), uy(x0, y0); atol = T(1e-2))
+            @test isapprox(p(x0, y0, (1, 1)), uxy(x0, y0); atol = T(5e-2))
+
+            # In-place update! and PoissonSolution share the coefficients matrix (kills MU9).
+            c_shared = copy(coefficients(p))
+            sol_shared = PoissonSolvers.PoissonSolution(B, c_shared)
+            @test coefficients(sol_shared) === c_shared
+            @test isapprox(sol_shared((x0, y0)), u(x0, y0); atol = T(1e-3))
+            fill!(c_shared, zero(T))
+            @test sol_shared((x0, y0)) == zero(T)
+
+            c_ref = coefficients(p)
+            @test update!(p, zero(R)) === p
+            @test coefficients(p) === c_ref
+            @test all(iszero, c_ref)
+            @test p(x0, y0) == zero(T)
+
+            # Update with flat vector RHS writes through to p(x, y).
+            @test update!(p, vec(copy(R))) === p
+            @test coefficients(p) === c_ref
+            @test isapprox(p(x0, y0), u(x0, y0); atol = T(1e-3))
+
+            # Update with matrix RHS.
+            @test update!(p, T(2) .* R) === p
+            @test coefficients(p) === c_ref
+            @test isapprox(p(x0, y0), T(2) * u(x0, y0); atol = T(2e-3))
+
+            # Update with callable RHS.
+            @test update!(p, f) === p
+            @test coefficients(p) === c_ref
+            @test isapprox(p(x0, y0), u(x0, y0); atol = T(1e-3))
+
+            # Default update!(p) solves from stored zero rhs(p).
+            @test update!(p) === p
+            @test coefficients(p) === c_ref
+            @test all(iszero, coefficients(p))
+            @test p(x0, y0) == zero(T)
+        end
+    end
+
+    # Disjointness with 1D Potential(b)(x::Number, d::Integer).
+    p1d = Potential(PeriodicBasisSpline((zero(T), one(T)), 4, 16),
+        x -> 4 * T(π)^2 * sin(2 * T(π) * x))
+    @test @inferred(p1d(T(0.25), 1)) isa T
+    @test isapprox(p1d(T(0.25), 1), 2 * T(π) * cos(2 * T(π) * T(0.25)); atol = T(2e-2))
+end
+
+@testset "type stability and zero allocations ($T)" for T in (Float64, Float32)
+    B_fft = BSplineBasis(UniformMesh(10, (zero(T), one(T))), 3, Periodic()) ⊗
+            BSplineBasis(UniformMesh(12, (zero(T), T(1.5))), 2, Periodic())
+    B_eig = BSplineBasis(UniformMesh(10, (zero(T), one(T))), 3, Dirichlet()) ⊗
+            BSplineBasis(UniformMesh(12, (zero(T), T(1.5))), 2, Dirichlet())
+
+    # 2D PoissonSolverSpline (FFT and Eigen) and 2D HelmholtzSolverSpline (FFT and Eigen).
+    for B in (B_fft, B_eig)
+        for solver in (PoissonSolverSpline(B), HelmholtzSolverSpline(B, T(1.0), T(0.04)))
+            R_mat = randn(T, size(B))
+            U_mat = similar(R_mat)
+            R_vec = vec(copy(R_mat))
+            U_vec = similar(R_vec)
+            N = nbasis(B)
+            buf = randn(T, N + 4)
+            v_in = view(buf, 2:(N + 1))
+            v_out = view(similar(buf), 3:(N + 2))
+
+            @test @inferred(solve!(U_mat, solver, R_mat)) isa Matrix{T}
+            @test @inferred(solve!(U_vec, solver, R_vec)) isa Vector{T}
+            @test @inferred(solve!(v_out, solver, v_in)) === v_out
+            @test @inferred(solve!(U_mat, solver, U_mat)) === U_mat
+
+            if measured()
+                @test allocations(solve!, U_mat, solver, R_mat) == 0
+                @test allocations(solve!, U_vec, solver, R_vec) == 0
+                @test allocations(solve!, v_out, solver, v_in) == 0
+                @test allocations(solve!, U_mat, solver, U_mat) == 0
+            end
+            @test allocations((u, s, r) -> similar(r), U_mat, solver, R_mat) > 0
+        end
+
+        # 2D Potential update! with matrix, flat vector, and stored rhs.
+        pot = Potential(B)
+        R_mat = randn(T, size(B))
+        R_vec = vec(copy(R_mat))
+        @test @inferred(update!(pot, R_mat)) === pot
+        @test @inferred(update!(pot, R_vec)) === pot
+        @test @inferred(update!(pot)) === pot
+
+        if measured()
+            @test allocations(update!, pot, R_mat) == 0
+            @test allocations(update!, pot, R_vec) == 0
+            @test allocations(update!, pot) == 0
+        end
+        @test allocations((p, r) -> similar(r), pot, R_mat) > 0
+    end
+
+    # 1D HelmholtzSolverSpline on uniform periodic (CirculantMass) and bounded (BandedMass).
+    m = UniformMesh(16, (zero(T), one(T)))
+    for b in (BSplineBasis(m, 3, Periodic()), BSplineBasis(m, 3, Dirichlet()),
+        BSplineBasis(m, 3, Free()), BSplineBasis(m, 3, Neumann()))
+        h = HelmholtzSolverSpline(b, T(1.0), T(0.04))
+        r = randn(T, length(h))
+        u = similar(r)
+        @test @inferred(solve!(u, h, r)) isa Vector{T}
+        if measured()
+            @test allocations(solve!, u, h, r) == 0
+        end
+        @test allocations((u, s, r) -> similar(r), u, h, r) > 0
+    end
+end

@@ -25,6 +25,11 @@ include("poisson_spline.jl")
 export PeriodicBasisSpline, DirichletBasisSpline
 export PoissonSolverSpline
 
+include("poisson_spline_2d.jl")
+include("helmholtz_spline.jl")
+
+export HelmholtzSolverSpline
+
 include("matrixfree.jl")
 
 export FiniteDifferenceBasis
