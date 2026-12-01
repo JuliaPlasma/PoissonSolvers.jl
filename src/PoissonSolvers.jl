@@ -27,6 +27,7 @@ export PoissonSolverSpline
 
 include("poisson_spline_2d.jl")
 include("helmholtz_spline.jl")
+include("spline_solvers.jl")
 
 export HelmholtzSolverSpline
 

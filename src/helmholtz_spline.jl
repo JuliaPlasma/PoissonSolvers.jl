@@ -61,110 +61,99 @@ function _apply_operator_1d!(out::AbstractVector, op::SplineOperator1DFFT{DT},
 end
 
 @doc raw"""
-    HelmholtzSolverSpline(basis, α, β)
+    HelmholtzSolverSpline{DT, N, QT, OP}
 
-A 1D or 2D B-spline Galerkin solver for the screened Poisson / Helmholtz equation
-
-```math
-(\alpha \mathbb{M} + \beta \mathbb{K}) \hat{u} = r
-```
-
-on a 1D `AbstractBSplineBasis` or a 2D `TensorProductBasis{T, 2}`, with `α` and `β` converted to
-`eltype(basis)`.
-
-`α` and `β` must be finite, non-negative, and not both zero. When `α > 0`, the operator is
-strictly positive definite, so every boundary condition (`Periodic()`, `Dirichlet()`, `Free()`,
-`Neumann()`, and all 2D combinations) is accepted without constant-mode deflation. When `α == 0`,
-the same singularity and periodic-deflation rules as [`PoissonSolverSpline`](@ref) apply.
-
-A 1D uniform periodic basis is inverted by `rfft`, with the constant mode's stiffness factor set
-to zero, so a small `α / β > 0` keeps its positive constant mode. Every other 1D basis goes
-through the factorisation `SimpleSplines` chooses for it. In 2D, uniform periodic bases are
-inverted by 2D `rfft` and all other combinations by 1D generalised eigendecomposition along each
-axis. [`solve!`](@ref) accepts both `AbstractMatrix` buffers of `size(basis)` and flat
-column-major `AbstractVector` buffers of length `nbasis(basis)`,
-and allocates zero bytes on preallocated arrays for all 2D bases and for 1D uniform periodic and
-bounded bases. Because the solver holds internal scratch buffers, it is not reentrant across
-tasks: give each task its own solver. A 2D function right-hand side is called as for the 2D
-[`PoissonSolverSpline`](@ref): `f(x, y)` when that method exists, `f((x, y))` otherwise.
+A B-spline Galerkin solver for the screened Poisson / Helmholtz equation with element type `DT`,
+in `N` dimensions. It has the layout of [`PoissonSolverSpline`](@ref), the quadrature `QT` and
+the operator `OP`, and also holds `α` and `β`. Build it from a basis, which sets `N`.
 """
-struct HelmholtzSolverSpline{DT, QT, OP} <: PoissonSolver{DT}
+struct HelmholtzSolverSpline{
+    DT, N, QT <: Union{SplineQuadrature{DT}, TensorProductQuadrature{DT, N}}, OP} <:
+       PoissonSolver{DT}
     quadrature::QT
     operator::OP
     α::DT
     β::DT
 
-    function HelmholtzSolverSpline(b::AbstractBSplineBasis{DT}, α::Real, β::Real) where {DT}
-        α_dt, β_dt = _validate_helmholtz_params(DT, α, β)
-        if iszero(α_dt)
-            checkbasis(b)
-            kernel = kernelmode(b)
-        else
-            kernel = :reject
-        end
-        q = SplineQuadrature(b)
-        if _is_uniform_periodic(b)
-            op_fft = _build_helmholtz_operator_1d_fft(q, α_dt, β_dt)
-            return new{DT, typeof(q), typeof(op_fft)}(q, op_fft, α_dt, β_dt)
-        end
-        A = if iszero(α_dt)
-            β_dt * stiffness_matrix(q)
-        elseif iszero(β_dt)
-            α_dt * mass_matrix(q)
-        else
-            α_dt * mass_matrix(q) + β_dt * stiffness_matrix(q)
-        end
-        op = _operator_1d(A, b, q, kernel)
-        return new{DT, typeof(q), typeof(op)}(q, op, α_dt, β_dt)
-    end
-
-    function HelmholtzSolverSpline(b::TensorProductBasis{DT, 2}, α::Real, β::Real) where {DT}
-        α_dt, β_dt = _validate_helmholtz_params(DT, α, β)
-        deflate = iszero(α_dt) ? _checkbasis2d(b) : false
-        q = TensorProductQuadrature(b)
-        op = _build_spline_operator_2d(q, α_dt, β_dt, deflate)
-        return new{DT, typeof(q), typeof(op)}(q, op, α_dt, β_dt)
+    # As for `PoissonSolverSpline`: no default outer constructor, and a 1D quadrature only with
+    # `N = 1`.
+    function HelmholtzSolverSpline{DT, N, QT, OP}(
+            quadrature, operator, α, β) where {DT, N, QT, OP}
+        QT <: TensorProductQuadrature || N == 1 ||
+            throw(ArgumentError("a SplineQuadrature makes a 1D solver; got N = $N"))
+        return new{DT, N, QT, OP}(quadrature, operator, α, β)
     end
 end
 
-const HelmholtzSolverSpline1D{DT} = HelmholtzSolverSpline{DT, <:SplineQuadrature{DT}}
-const HelmholtzSolverSpline2D{DT} = HelmholtzSolverSpline{
-    DT, <:TensorProductQuadrature{DT, 2}}
-const _SplineSolver2D{DT} = Union{
-    PoissonSolverSpline2D{DT}, HelmholtzSolverSpline2D{DT}}
+@doc raw"""
+    HelmholtzSolverSpline(basis::AbstractBSplineBasis, α, β)
 
-basis(p::HelmholtzSolverSpline) = basis(p.quadrature)
-Base.length(p::HelmholtzSolverSpline) = nbasis(basis(p.quadrature))
+A 1D B-spline Galerkin solver for the screened Poisson / Helmholtz equation
 
-function loadvector(p::HelmholtzSolverSpline1D, f)
-    q = p.quadrature
-    return basis_values(q, 0) * (quadrature_weights(q) .* f.(quadrature_nodes(q)))
+```math
+(\alpha \mathbb{M} + \beta \mathbb{K}) \hat{u} = r
+```
+
+on `basis`, with `α` and `β` converted to `eltype(basis)`.
+
+`α` and `β` must be finite, non-negative, and not both zero. When `α > 0`, the operator is
+strictly positive definite, so every boundary condition (`Periodic()`, `Dirichlet()`, `Free()`,
+`Neumann()`) is accepted without constant-mode deflation. When `α == 0`, the same singularity and
+periodic-deflation rules as [`PoissonSolverSpline`](@ref) apply.
+
+A uniform periodic basis is inverted by `rfft`, with the constant mode's stiffness factor set to
+zero, so a small `α / β > 0` keeps its positive constant mode. Every other basis goes through the
+factorisation `SimpleSplines` chooses for it. [`solve!`](@ref) allocates zero bytes on
+preallocated vectors for uniform periodic and bounded bases. Because the solver holds internal
+scratch buffers, it is not reentrant across tasks: give each task its own solver.
+"""
+function HelmholtzSolverSpline(b::AbstractBSplineBasis{DT}, α::Real, β::Real) where {DT}
+    α_dt, β_dt = _validate_helmholtz_params(DT, α, β)
+    if iszero(α_dt)
+        checkbasis(b)
+        kernel = kernelmode(b)
+    else
+        kernel = :reject
+    end
+    q = SplineQuadrature(b)
+    if _is_uniform_periodic(b)
+        op_fft = _build_helmholtz_operator_1d_fft(q, α_dt, β_dt)
+        return HelmholtzSolverSpline{DT, 1, typeof(q), typeof(op_fft)}(q, op_fft, α_dt, β_dt)
+    end
+    A = if iszero(α_dt)
+        β_dt * stiffness_matrix(q)
+    elseif iszero(β_dt)
+        α_dt * mass_matrix(q)
+    else
+        α_dt * mass_matrix(q) + β_dt * stiffness_matrix(q)
+    end
+    op = _operator_1d(A, b, q, kernel)
+    return HelmholtzSolverSpline{DT, 1, typeof(q), typeof(op)}(q, op, α_dt, β_dt)
 end
 
-discretise(p::HelmholtzSolverSpline1D{DT}, f) where {DT} = loadvector(p, x -> DT(f(x)))
+@doc raw"""
+    HelmholtzSolverSpline(basis::TensorProductBasis{DT, 2}, α, β)
 
-function solve!(result::AbstractVector, p::HelmholtzSolverSpline1D, rhs::AbstractVector)
-    checklengths(result, p, rhs)
-    _apply_operator_1d!(result, p.operator, rhs)
-    return result
+A 2D tensor-product B-spline Galerkin solver for the screened Poisson / Helmholtz equation
+``(\alpha \mathbb{M} + \beta \mathbb{K}) \hat{u} = r`` on `basis`, with `α` and `β` converted
+to `DT`.
+
+`α` and `β` must be finite, non-negative, and not both zero. When `α > 0`, every combination of
+boundary conditions is accepted without constant-mode deflation. When `α == 0`, the same
+singularity and periodic-deflation rules as the 2D [`PoissonSolverSpline`](@ref) apply.
+
+When both axes are uniform periodic, the operator is inverted by 2D `rfft`; every other
+combination goes through 1D generalised eigendecomposition along each axis. [`solve!`](@ref)
+accepts both `AbstractMatrix` buffers of `size(basis)` and flat column-major `AbstractVector`
+buffers of length `nbasis(basis)`, and allocates zero bytes on preallocated arrays. Because the
+solver holds internal scratch buffers, it is not reentrant across tasks: give each task its own
+solver. A function right-hand side is called as `f(x, y)` when that method exists, `f((x, y))`
+otherwise.
+"""
+function HelmholtzSolverSpline(b::TensorProductBasis{DT, 2}, α::Real, β::Real) where {DT}
+    α_dt, β_dt = _validate_helmholtz_params(DT, α, β)
+    deflate = iszero(α_dt) ? _checkbasis2d(b) : false
+    q = TensorProductQuadrature(b)
+    op = _build_spline_operator_2d(q, α_dt, β_dt, deflate)
+    return HelmholtzSolverSpline{DT, 2, typeof(q), typeof(op)}(q, op, α_dt, β_dt)
 end
-
-Base.size(p::_SplineSolver2D) = size(basis(p.quadrature))
-function Base.size(p::_SplineSolver2D, d::Integer)
-    d < 1 && throw(BoundsError(size(p), d))
-    return d <= 2 ? size(p)[d] : 1
-end
-
-loadvector(p::_SplineSolver2D, f::F) where {F} = _loadvector_2d(p.quadrature, f)
-discretise(p::_SplineSolver2D, f::F) where {F} = _discretise_2d(p.quadrature, f)
-
-function solve!(result::AbstractVecOrMat, p::_SplineSolver2D, rhs::AbstractVecOrMat)
-    return _solve_2d!(result, size(p), p.operator, rhs)
-end
-
-function solve!(coeffs::AbstractMatrix, p::_SplineSolver2D,
-        rhs::F) where {F <: Base.Callable}
-    return solve!(coeffs, p, discretise(p, rhs))
-end
-
-solve(p::_SplineSolver2D, rhs::AbstractMatrix) = solve!(similar(rhs), p, rhs)
