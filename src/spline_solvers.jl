@@ -1,6 +1,6 @@
 # The methods that `PoissonSolverSpline` and `HelmholtzSolverSpline` share. Both hold a
-# quadrature and an operator, so they differ only in how the operator is built, and every method
-# below is written once per dimension `N`.
+# quadrature and an operator, and every method below reads only those two, so it is written once
+# for both solvers: once for every dimension, or once per dimension `N` where the two differ.
 const SplineSolver{N, DT} = Union{PoissonSolverSpline{N, DT}, HelmholtzSolverSpline{N, DT}}
 
 basis(p::SplineSolver) = basis(p.quadrature)

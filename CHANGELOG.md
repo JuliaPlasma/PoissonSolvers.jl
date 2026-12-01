@@ -35,11 +35,13 @@ makes it worth keeping. The record proper begins with the section below.
   Both are now `{N, DT, QT, OP}`, with the dimension `N` first, and both hold the fields
   `quadrature` and `operator`. The basis sets `N`: a 1D B-spline basis gives `N = 1`, a
   `TensorProductBasis{T, 2}` gives `N = 2`. `PoissonSolverSpline(bx ⊗ by)` returns a
-  `PoissonSolverSpline{2, …}`; it returned a separate internal type, `PoissonSolverSpline2D`,
-  which is gone, so a method of `PoissonSolverSpline` did not reach the 2D solver. The 1D field
-  `stiffness` of `PoissonSolverSpline` is now `operator`. Code that names the old type parameters,
+  `PoissonSolverSpline{2, …}`, so a method of `PoissonSolverSpline` reaches the 2D solver too.
+  The separate internal type `PoissonSolverSpline2D` is removed. The 1D field `stiffness` of
+  `PoissonSolverSpline` is now `operator`. Code that names the old type parameters,
   `PoissonSolverSpline{DT}` or `HelmholtzSolverSpline{DT}`, must name `PoissonSolverSpline{N, DT}`
-  or `HelmholtzSolverSpline{N, DT}`. The constructors, the solves and their results do not change.
+  or `HelmholtzSolverSpline{N, DT}`. The old spelling raises no error: `PoissonSolverSpline{Float64}`
+  takes `Float64` as `N` and matches no solver, so a method or a field bound written with it
+  silently stops applying. The constructors, the solves and their results do not change.
 
 ### Changed
 
