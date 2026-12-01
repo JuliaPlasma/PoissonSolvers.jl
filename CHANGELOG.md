@@ -12,7 +12,7 @@ the tags. That gap is deliberate, and is named rather than
 reconstructed, because a changelog assembled after the fact loses exactly the reasoning that
 makes it worth keeping. The record proper begins with the section below.
 
-## [Unreleased] — targeting 0.9.0
+## [0.9.0] — 2026-12-01
 
 ### Breaking Changes
 
@@ -64,6 +64,12 @@ makes it worth keeping. The record proper begins with the section below.
   non-uniform periodic basis, and on a Dirichlet basis, the operator is the bare `MassOperator`.
   Code that reads the field as a `MassOperator`, or dispatches on a `MassOperator` parameter, must
   unwrap the operator or accept the wrapper.
+
+- **The methods of the removed internal types are removed with them.** `basis`, `length`, `size`,
+  `solve!` and `solve` have no methods of `PoissonSolverSpline2D`, of the 0.8.0 Helmholtz aliases
+  or of the 0.8.0 `PoissonSolverSpline` signature. Each call that those methods served reaches a
+  method of the unified types, with the same result. Only code that adds a method to, or
+  `invoke`s, one of the old signatures must change.
 
 ### Changed
 
