@@ -61,14 +61,14 @@ function _apply_operator_1d!(out::AbstractVector, op::SplineOperator1DFFT{DT},
 end
 
 @doc raw"""
-    HelmholtzSolverSpline{N, DT, QT, OP}
+    HelmholtzSolverSpline{DT, N, QT, OP}
 
-A B-spline Galerkin solver for the screened Poisson / Helmholtz equation in `N` dimensions, with
-element type `DT`. It has the layout of [`PoissonSolverSpline`](@ref), the quadrature `QT` and the
-operator `OP`, and also holds `α` and `β`. Build it from a basis, which sets `N`.
+A B-spline Galerkin solver for the screened Poisson / Helmholtz equation with element type `DT`,
+in `N` dimensions. It has the layout of [`PoissonSolverSpline`](@ref), the quadrature `QT` and
+the operator `OP`, and also holds `α` and `β`. Build it from a basis, which sets `N`.
 """
 struct HelmholtzSolverSpline{
-    N, DT, QT <: Union{SplineQuadrature{DT}, TensorProductQuadrature{DT, N}}, OP} <:
+    DT, N, QT <: Union{SplineQuadrature{DT}, TensorProductQuadrature{DT, N}}, OP} <:
        PoissonSolver{DT}
     quadrature::QT
     operator::OP
@@ -115,7 +115,7 @@ function HelmholtzSolverSpline(b::AbstractBSplineBasis{DT}, α::Real, β::Real) 
     q = SplineQuadrature(b)
     if _is_uniform_periodic(b)
         op_fft = _build_helmholtz_operator_1d_fft(q, α_dt, β_dt)
-        return HelmholtzSolverSpline{1, DT, typeof(q), typeof(op_fft)}(q, op_fft, α_dt, β_dt)
+        return HelmholtzSolverSpline{DT, 1, typeof(q), typeof(op_fft)}(q, op_fft, α_dt, β_dt)
     end
     A = if iszero(α_dt)
         β_dt * stiffness_matrix(q)
@@ -125,7 +125,7 @@ function HelmholtzSolverSpline(b::AbstractBSplineBasis{DT}, α::Real, β::Real) 
         α_dt * mass_matrix(q) + β_dt * stiffness_matrix(q)
     end
     op = _operator_1d(A, b, q, kernel)
-    return HelmholtzSolverSpline{1, DT, typeof(q), typeof(op)}(q, op, α_dt, β_dt)
+    return HelmholtzSolverSpline{DT, 1, typeof(q), typeof(op)}(q, op, α_dt, β_dt)
 end
 
 function HelmholtzSolverSpline(b::TensorProductBasis{DT, 2}, α::Real, β::Real) where {DT}
@@ -133,5 +133,5 @@ function HelmholtzSolverSpline(b::TensorProductBasis{DT, 2}, α::Real, β::Real)
     deflate = iszero(α_dt) ? _checkbasis2d(b) : false
     q = TensorProductQuadrature(b)
     op = _build_spline_operator_2d(q, α_dt, β_dt, deflate)
-    return HelmholtzSolverSpline{2, DT, typeof(q), typeof(op)}(q, op, α_dt, β_dt)
+    return HelmholtzSolverSpline{DT, 2, typeof(q), typeof(op)}(q, op, α_dt, β_dt)
 end

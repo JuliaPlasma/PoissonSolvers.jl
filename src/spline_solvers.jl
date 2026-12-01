@@ -1,14 +1,15 @@
 # The methods that `PoissonSolverSpline` and `HelmholtzSolverSpline` share. Both hold a
 # quadrature and an operator, and every method below reads only those two, so it is written once
 # for both solvers: once for every dimension, or once per dimension `N` where the two differ.
-const SplineSolver{N, DT} = Union{PoissonSolverSpline{N, DT}, HelmholtzSolverSpline{N, DT}}
+# The alias takes `N` first, so that `SplineSolver{1}` names the 1D solvers of every element type.
+const SplineSolver{N, DT} = Union{PoissonSolverSpline{DT, N}, HelmholtzSolverSpline{DT, N}}
 
 basis(p::SplineSolver) = basis(p.quadrature)
 Base.length(p::SplineSolver) = nbasis(basis(p.quadrature))
 
 """
-    loadvector(p::PoissonSolverSpline{1}, f)
-    loadvector(p::HelmholtzSolverSpline{1}, f)
+    loadvector(p::PoissonSolverSpline{<:Any, 1}, f)
+    loadvector(p::HelmholtzSolverSpline{<:Any, 1}, f)
 
 The Galerkin load vector ``\\int f \\phi_i \\, dx`` of the function `f`.
 

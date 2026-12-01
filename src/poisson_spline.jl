@@ -96,16 +96,17 @@ end
 checkbasis(::PeriodicBSplineBasis) = nothing
 
 @doc raw"""
-    PoissonSolverSpline{N, DT, QT, OP}
+    PoissonSolverSpline{DT, N, QT, OP}
 
-A B-spline Galerkin solver for ``-\Delta \phi = \rho`` in `N` dimensions, with element type `DT`.
+A B-spline Galerkin solver for ``-\Delta \phi = \rho`` with element type `DT`, in `N` dimensions.
 It holds the quadrature `QT` of its basis and the operator `OP` that inverts the stiffness
 matrix. Build it from a basis, which sets `N`: a 1D B-spline basis gives `N = 1`, and a
-`TensorProductBasis{DT, 2}` gives `N = 2`. A method that dispatches on `PoissonSolverSpline`
-takes every dimension; `PoissonSolverSpline{2}` takes only the 2D solver.
+`TensorProductBasis{DT, 2}` gives `N = 2`. A method that dispatches on `PoissonSolverSpline` or
+`PoissonSolverSpline{DT}` takes every dimension; `PoissonSolverSpline{<:Any, 2}` takes only the
+2D solver.
 """
 struct PoissonSolverSpline{
-    N, DT, QT <: Union{SplineQuadrature{DT}, TensorProductQuadrature{DT, N}}, OP} <:
+    DT, N, QT <: Union{SplineQuadrature{DT}, TensorProductQuadrature{DT, N}}, OP} <:
        PoissonSolver{DT}
     quadrature::QT
     operator::OP
@@ -141,7 +142,7 @@ function PoissonSolverSpline(b::AbstractBSplineBasis{DT}) where {DT}
     checkbasis(b)
     q = SplineQuadrature(b)
     S = _operator_1d(stiffness_matrix(q), b, q, kernelmode(b))
-    return PoissonSolverSpline{1, DT, typeof(q), typeof(S)}(q, S)
+    return PoissonSolverSpline{DT, 1, typeof(q), typeof(S)}(q, S)
 end
 
 PoissonSolver(b::AbstractBSplineBasis) = PoissonSolverSpline(b)

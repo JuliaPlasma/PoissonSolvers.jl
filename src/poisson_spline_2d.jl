@@ -240,7 +240,7 @@ function PoissonSolverSpline(b::TensorProductBasis{DT, 2}) where {DT}
     deflate = _checkbasis2d(b)
     q = TensorProductQuadrature(b)
     op = _build_spline_operator_2d(q, zero(DT), one(DT), deflate)
-    return PoissonSolverSpline{2, DT, typeof(q), typeof(op)}(q, op)
+    return PoissonSolverSpline{DT, 2, typeof(q), typeof(op)}(q, op)
 end
 
 PoissonSolver(b::TensorProductBasis{DT, 2}) where {DT} = PoissonSolverSpline(b)

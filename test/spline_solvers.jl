@@ -18,8 +18,10 @@ using Test
     )
     for (p, S, N, b) in solvers
         @test p isa S
-        @test p isa S{N, T}
-        @test !(p isa S{3 - N})
+        @test p isa S{T}
+        @test !(p isa S{T == Float64 ? Float32 : Float64})
+        @test p isa S{T, N}
+        @test !(p isa S{<:Any, 3 - N})
         @test p isa PoissonSolver{T}
         @test eltype(p) === T
         @test basis(p) === b
@@ -27,8 +29,15 @@ using Test
     end
 
     # `PoissonSolver` picks the same solver type for either dimension.
-    @test PoissonSolver(bx) isa PoissonSolverSpline{1, T}
-    @test PoissonSolver(b2) isa PoissonSolverSpline{2, T}
+    @test PoissonSolver(bx) isa PoissonSolverSpline{T, 1}
+    @test PoissonSolver(b2) isa PoissonSolverSpline{T, 2}
+
+    # The constructors infer on a uniform periodic, a uniform Dirichlet and a 2D basis.
+    bd = BSplineBasis(UniformMesh(12, (zero(T), T(2))), 3, Dirichlet())
+    for b in (bx, bd, b2)
+        @test @inferred(PoissonSolverSpline(b)) isa PoissonSolverSpline{T}
+        @test @inferred(HelmholtzSolverSpline(b, 1.5, 0.2)) isa HelmholtzSolverSpline{T}
+    end
 
     # The 2D solver has a size and the 1D solver has none: `size` is a method of `N = 2` only.
     @test size(PoissonSolverSpline(b2)) == size(b2)
