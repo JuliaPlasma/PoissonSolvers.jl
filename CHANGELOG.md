@@ -12,7 +12,21 @@ the tags. That gap is deliberate, and is named rather than
 reconstructed, because a changelog assembled after the fact loses exactly the reasoning that
 makes it worth keeping. The record proper begins with the section below.
 
-## [Unreleased] — targeting 0.8.0
+## [0.8.0] — 2026-12-01
+
+### Breaking Changes
+
+- **SimpleSplines 0.2 and 0.3 are no longer supported** (`SimpleSplines = "0.4, 0.5"`, from
+  `"0.2, 0.3, 0.4, 0.5"`), because 2D solves require `TensorProductQuadrature` and `contract`.
+  An environment that pins SimpleSplines below 0.4 cannot install this version. The Julia floor
+  stays at `1.12`.
+
+- **The 1D call methods of `Potential` are restricted to a vector coefficient type.** `p(x)`,
+  `p(x, d)`, `p(xs)` and `p(xs, d)` are now methods of
+  `Potential{PT, ST, <:AbstractVector}`, because the third type parameter widens from
+  `<: AbstractVector` to `<: AbstractArray`. Every `Potential` of 0.7 has a vector there, so a
+  call on a 1D potential behaves as before. Code that names the old signatures, for example to
+  add or `invoke` a method, must name the new ones.
 
 ### New Features
 
@@ -38,12 +52,6 @@ makes it worth keeping. The record proper begins with the section below.
   matrices or flat vectors, plus callable evaluation `p(x, y)`, `p((x, y))`,
   `p(x, y, (dx, dy))`, and `p((x, y), (dx, dy))` with zero method ambiguities against 1D
   `p(x, d)`.
-
-### Changed
-
-- **The `SimpleSplines` lower bound rises to `0.4`** (`SimpleSplines = "0.4, 0.5"`, from
-  `"0.2, 0.3, 0.4, 0.5"`), because 2D solves require `TensorProductQuadrature` and `contract`.
-  The Julia floor stays at `1.12`.
 
 ## [0.7.1] — 2026-11-25
 
