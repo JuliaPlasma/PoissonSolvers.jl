@@ -40,8 +40,8 @@ kernelmode(::AbstractBSplineBasis) = :reject
 # mass: with `w = M𝟙`, the integrals of the basis functions, it subtracts the load of the mean
 # density, `r - (Σr / Σw) w`, and shifts the result so that `∫u = wᵀu = 0`. That is the
 # deflation of the M-orthonormal eigenvectors of the 2D solver, so 1D and 2D agree. On a uniform
-# mesh `w` is constant and the two deflations coincide. `buf` keeps the right-hand side intact,
-# so `out === rhs` is safe, and makes the solver not reentrant.
+# mesh `w` is constant and the two deflations coincide. `buf` keeps the caller's right-hand side
+# intact, and makes the solver not reentrant.
 struct MassWeightedDeflation{DT, OP <: MassOperator{DT}}
     operator::OP
     w::Vector{DT}
@@ -107,10 +107,11 @@ from the right-hand side and returns the solution with ``\int \phi \, dx = 0``, 
 non-uniform meshes alike, as the 2D solver does. What the operator holds is the assembly itself,
 which is ``O(N)`` sparse.
 
-A periodic factorisation holds transform scratch of its own, which is what makes that possible, so
-a periodic solver is not reentrant: two tasks must not call [`solve!`](@ref) on one of them, even
-with distinct result vectors. The Dirichlet factorisation carries no scratch and does not share
-this. Give each task its own solver rather than depending on which one it has.
+A periodic solver holds scratch of its own: the buffer of the deflation, and on a uniform mesh the
+transform scratch that keeps the solve allocation-free. So a periodic solver is not reentrant: two
+tasks must not call [`solve!`](@ref) on one of them, even with distinct result vectors. The
+Dirichlet factorisation carries no scratch and does not share this. Give each task its own solver
+rather than depending on which one it has.
 
 The basis must be periodic or Dirichlet-recombined. Any other basis represents the constants,
 which leaves the stiffness matrix singular; the constructor rejects it.

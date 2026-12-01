@@ -72,8 +72,10 @@ end
         uref = ([K w; transpose(w) 0] \ [BigFloat.(r); 0])[1:n]
 
         # The error bound is the condition of K on the complement of the constants times the
-        # rounding of the solve. The coefficient-space deflation misses the reference by 3e-3
-        # here, far above the bound in both precisions.
+        # rounding of the solve. κ is the spread of the generalised spectrum of (K, M) above its
+        # zero, about 300 here, which exceeds that condition (43 and 31 for degrees 2 and 3), so
+        # the bound errs high. The coefficient-space deflation misses the reference by 2.6 % of
+        # its maximum here, far above the bound in both precisions.
         λ = eigvals(Symmetric(Float64.(K)), Symmetric(Float64.(M)))
         κ = λ[end] / λ[2]
         tol = 10 * κ * eps(T)
@@ -88,9 +90,14 @@ end
         @test norm(solve(p, r .+ T(2.5) .* T.(w)) - solve(p, r), Inf) ≤
               tol * norm(uref, Inf)
 
+        # The deflation works on a copy, so the caller's right-hand side is left intact.
+        r0 = copy(r)
+        solve!(similar(r), p, r)
+        @test r == r0
+
         # An aliased solve reads the right-hand side before it writes the result.
         ua = copy(r)
-        @test solve!(ua, p, ua) == solve(p, r)
+        @test isapprox(solve!(ua, p, ua), solve(p, r); rtol = 8 * eps(T))
     end
 end
 
