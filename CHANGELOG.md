@@ -12,6 +12,39 @@ the tags. That gap is deliberate, and is named rather than
 reconstructed, because a changelog assembled after the fact loses exactly the reasoning that
 makes it worth keeping. The record proper begins with the section below.
 
+## [Unreleased] — targeting 0.8.0
+
+### New Features
+
+- **2D tensor-product B-spline Poisson solver.** `PoissonSolverSpline` and `PoissonSolver` now
+  accept a 2D `SimpleSplines.TensorProductBasis{T, 2}`, inverting
+  ``\mathbb{K} = \mathrm{kron}(M_2, K_1) + \mathrm{kron}(K_2, M_1)`` directly by 2D `rfft` when
+  both axes are uniform periodic and by 1D generalised eigendecomposition otherwise. Both
+  `AbstractMatrix` buffers of `size(basis)` and flat column-major (axis-1-fastest)
+  `AbstractVector` buffers of length `nbasis(basis)` are accepted with zero allocations and
+  aliasing safety (`out === rhs`). Periodic × periodic bases deflate the constant mode `(1, 1)`;
+  singular non-periodic combinations where both axes reproduce constants throw `ArgumentError`.
+
+- **1D and 2D B-spline Helmholtz solver `HelmholtzSolverSpline(basis, α, β)`.** Exported solver
+  for ``(\alpha \mathbb{M} + \beta \mathbb{K}) \hat{u} = r`` on 1D `AbstractBSplineBasis` and
+  2D `TensorProductBasis{T, 2}` for finite non-negative `α` and `β` not both zero. When `α > 0`,
+  all boundary conditions (`Periodic`, `Dirichlet`, `Free`, `Neumann`, and all 2D combinations)
+  are accepted without constant-mode deflation; when `α == 0`, the same singularity and
+  periodic-deflation rules as `PoissonSolverSpline` apply.
+
+- **2D `Potential` support.** `Potential` widens its coefficient storage to `CT <: AbstractArray`
+  so 2D `TensorProductBasis` potentials store `Matrix{T}` coefficients shared with
+  `SimpleSplines.Spline(basis, coeffs)` and support zero-allocation in-place `update!` from
+  matrices or flat vectors, plus callable evaluation `p(x, y)`, `p((x, y))`,
+  `p(x, y, (dx, dy))`, and `p((x, y), (dx, dy))` with zero method ambiguities against 1D
+  `p(x, d)`.
+
+### Changed
+
+- **The `SimpleSplines` lower bound rises to `0.4`** (`SimpleSplines = "0.4, 0.5"`, from
+  `"0.2, 0.3, 0.4, 0.5"`), because 2D solves require `TensorProductQuadrature` and `contract`.
+  The Julia floor stays at `1.12`.
+
 ## [0.7.1] — 2026-11-25
 
 ### Changed

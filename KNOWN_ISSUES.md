@@ -63,3 +63,50 @@
   PR #43.
 - **kind:** upstream
 - **found:** 2026-11-02
+
+### K6 · Unscaled Galerkin operators overflow or underflow at extreme parameter or domain scales.
+
+- **location:** `src/poisson_spline_2d.jl:115`
+- **evidence:** `HelmholtzSolverSpline` and 2D `PoissonSolverSpline` assemble unscaled Galerkin
+  operators `α * M + β * K` and invert eigenvalues directly. At extreme scales outside the normal
+  domain: `HelmholtzSolverSpline(BSplineBasis(UniformMesh(8, (0.0f0, 1.0f0)), 2, Free()) ⊗
+  BSplineBasis(UniformMesh(8, (0.0f0, 1.0f0)), 2, Free()), floatmin(Float32), 1.0f0)` returns
+  non-finite (`Inf`) entries on `solve(h, ones(Float32, 10, 10))`; `HelmholtzSolverSpline` with
+  `β = floatmax(Float32) / 2` on a 1D `Dirichlet()` basis produces `NaN`; and a 2D `Float32`
+  uniform periodic `HelmholtzSolverSpline` on domain `(0.0f0, 1.0f-20)` produces non-finite solve
+  outputs (and `PosDefException` on the 2D `eigen` path). Rescaling by `max(α, β)` or normalising
+  domain length before assembly would widen the dynamic range.
+- **kind:** found late
+- **found:** 2026-11-30
+
+### K8 · 2D `solve` with a mismatched RHS element type silently narrows floats and throws `InexactError` on integers.
+
+- **location:** `src/helmholtz_spline.jl:171`
+- **evidence:** Matching 1D `solve(p::PoissonSolver, rhs::AbstractVector) = solve!(similar(rhs), p, rhs)`
+  in `src/poisson.jl:68`, 2D `solve(p::_SplineSolver2D, rhs::AbstractMatrix)` writes into
+  `similar(rhs)` through `DT`-typed scratch arrays. On a `Float32` 2D periodic `PoissonSolverSpline`
+  `p32`, `solve(p32, randn(Float64, size(p32)))` returns a `Matrix{Float64}` whose entries equal
+  `Float64.(solve(p32, Float32.(rhs)))` (maximum difference `0.0`), while
+  `solve(p32, [i == 1 ? 1 : 0 for i in 1:8, j in 1:8])` throws `InexactError` inside `copyto!`.
+- **kind:** found late
+- **found:** 2026-11-30
+
+### K9 · `README.md` still describes only one-dimensional solvers.
+
+- **location:** `README.md:8`
+- **evidence:** `README.md:8` reads ``Solvers for the one-dimensional Poisson equation `-Δϕ = ρ`,
+  with two backends:``, omitting `PoissonSolverMatrixFree`, the 2D tensor-product B-spline Poisson
+  solver, and 1D/2D `HelmholtzSolverSpline`.
+- **kind:** docs
+- **found:** 2026-11-30
+
+### K10 · A 2D spline solve with right-hand side entries near `floatmax` returns non-finite values.
+
+- **location:** `src/poisson_spline_2d.jl:161`
+- **evidence:** `solve(s, fill(floatmax(T) / 2, size(s)))` returns non-finite (`NaN`/`Inf`)
+  entries in both `Float64` and `Float32` on both the 2D `rfft` and 2D eigendecomposition paths
+  (for both `PoissonSolverSpline` and `HelmholtzSolverSpline`), because `rfft` and the matrix
+  products in `_apply_operator_2d!` sum `n1 * n2` entries past `floatmax(T)`. Rescaling the
+  right-hand side before `solve!` avoids the overflow.
+- **kind:** found late
+- **found:** 2026-11-30
