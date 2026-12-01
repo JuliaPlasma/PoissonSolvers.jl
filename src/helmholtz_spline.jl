@@ -74,6 +74,15 @@ struct HelmholtzSolverSpline{
     operator::OP
     α::DT
     β::DT
+
+    # As for `PoissonSolverSpline`: no default outer constructor, and a 1D quadrature only with
+    # `N = 1`.
+    function HelmholtzSolverSpline{DT, N, QT, OP}(
+            quadrature, operator, α, β) where {DT, N, QT, OP}
+        QT <: TensorProductQuadrature || N == 1 ||
+            throw(ArgumentError("a SplineQuadrature makes a 1D solver; got N = $N"))
+        return new{DT, N, QT, OP}(quadrature, operator, α, β)
+    end
 end
 
 @doc raw"""

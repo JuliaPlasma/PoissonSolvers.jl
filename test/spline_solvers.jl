@@ -52,3 +52,27 @@ using Test
     @test solve!(zeros(T, size(b2)), p2, (x, y) -> sin(T(π) * x) * sin(T(π) * y)) isa
           Matrix{T}
 end
+
+# A solver is built through `S{DT, N, QT, OP}` only: there is no constructor that leaves `N` to
+# be inferred. It rejects a quadrature of another element type or of another dimension.
+@testset "the parametric constructors check DT and N against the quadrature" begin
+    bx = BSplineBasis(UniformMesh(12, (0.0, 2.0)), 3, Periodic())
+    b2 = bx ⊗ bx
+    for (S, p1, p2, αβ) in (
+        (PoissonSolverSpline, PoissonSolverSpline(bx), PoissonSolverSpline(b2), ()),
+        (HelmholtzSolverSpline, HelmholtzSolverSpline(bx, 1.5, 0.2),
+        HelmholtzSolverSpline(b2, 1.5, 0.2), (1.5, 0.2)))
+        q1, o1, q2, o2 = p1.quadrature, p1.operator, p2.quadrature, p2.operator
+        Q1, O1, Q2, O2 = typeof.((q1, o1, q2, o2))
+        @test !hasmethod(S, Tuple{Q1, O1, typeof.(αβ)...})
+        @test !hasmethod(S, Tuple{Q2, O2, typeof.(αβ)...})
+        @test S{Float64, 1, Q1, O1}(q1, o1, αβ...) isa S{Float64, 1}
+        @test S{Float64, 2, Q2, O2}(q2, o2, αβ...) isa S{Float64, 2}
+        bound = Regex("^TypeError: in $(nameof(S)), in QT, expected QT<:")
+        @test_throws bound S{Float32, 1, Q1, O1}(q1, o1, αβ...)
+        @test_throws bound S{Float32, 2, Q2, O2}(q2, o2, αβ...)
+        @test_throws bound S{Float64, 1, Q2, O2}(q2, o2, αβ...)
+        @test_throws r"^ArgumentError: a SplineQuadrature makes a 1D solver; got N = 2" S{
+            Float64, 2, Q1, O1}(q1, o1, αβ...)
+    end
+end
