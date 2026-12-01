@@ -86,32 +86,26 @@ struct HelmholtzSolverSpline{
 end
 
 @doc raw"""
-    HelmholtzSolverSpline(basis, α, β)
+    HelmholtzSolverSpline(basis::AbstractBSplineBasis, α, β)
 
-A 1D or 2D B-spline Galerkin solver for the screened Poisson / Helmholtz equation
+A 1D B-spline Galerkin solver for the screened Poisson / Helmholtz equation
 
 ```math
 (\alpha \mathbb{M} + \beta \mathbb{K}) \hat{u} = r
 ```
 
-on a 1D `AbstractBSplineBasis` or a 2D `TensorProductBasis{T, 2}`, with `α` and `β` converted to
-`eltype(basis)`.
+on `basis`, with `α` and `β` converted to `eltype(basis)`.
 
 `α` and `β` must be finite, non-negative, and not both zero. When `α > 0`, the operator is
 strictly positive definite, so every boundary condition (`Periodic()`, `Dirichlet()`, `Free()`,
-`Neumann()`, and all 2D combinations) is accepted without constant-mode deflation. When `α == 0`,
-the same singularity and periodic-deflation rules as [`PoissonSolverSpline`](@ref) apply.
+`Neumann()`) is accepted without constant-mode deflation. When `α == 0`, the same singularity and
+periodic-deflation rules as [`PoissonSolverSpline`](@ref) apply.
 
-A 1D uniform periodic basis is inverted by `rfft`, with the constant mode's stiffness factor set
-to zero, so a small `α / β > 0` keeps its positive constant mode. Every other 1D basis goes
-through the factorisation `SimpleSplines` chooses for it. In 2D, uniform periodic bases are
-inverted by 2D `rfft` and all other combinations by 1D generalised eigendecomposition along each
-axis. [`solve!`](@ref) accepts both `AbstractMatrix` buffers of `size(basis)` and flat
-column-major `AbstractVector` buffers of length `nbasis(basis)`,
-and allocates zero bytes on preallocated arrays for all 2D bases and for 1D uniform periodic and
-bounded bases. Because the solver holds internal scratch buffers, it is not reentrant across
-tasks: give each task its own solver. A 2D function right-hand side is called as for the 2D
-[`PoissonSolverSpline`](@ref): `f(x, y)` when that method exists, `f((x, y))` otherwise.
+A uniform periodic basis is inverted by `rfft`, with the constant mode's stiffness factor set to
+zero, so a small `α / β > 0` keeps its positive constant mode. Every other basis goes through the
+factorisation `SimpleSplines` chooses for it. [`solve!`](@ref) allocates zero bytes on
+preallocated vectors for uniform periodic and bounded bases. Because the solver holds internal
+scratch buffers, it is not reentrant across tasks: give each task its own solver.
 """
 function HelmholtzSolverSpline(b::AbstractBSplineBasis{DT}, α::Real, β::Real) where {DT}
     α_dt, β_dt = _validate_helmholtz_params(DT, α, β)
@@ -137,6 +131,25 @@ function HelmholtzSolverSpline(b::AbstractBSplineBasis{DT}, α::Real, β::Real) 
     return HelmholtzSolverSpline{DT, 1, typeof(q), typeof(op)}(q, op, α_dt, β_dt)
 end
 
+@doc raw"""
+    HelmholtzSolverSpline(basis::TensorProductBasis{DT, 2}, α, β)
+
+A 2D tensor-product B-spline Galerkin solver for the screened Poisson / Helmholtz equation
+``(\alpha \mathbb{M} + \beta \mathbb{K}) \hat{u} = r`` on `basis`, with `α` and `β` converted
+to `DT`.
+
+`α` and `β` must be finite, non-negative, and not both zero. When `α > 0`, every combination of
+boundary conditions is accepted without constant-mode deflation. When `α == 0`, the same
+singularity and periodic-deflation rules as the 2D [`PoissonSolverSpline`](@ref) apply.
+
+When both axes are uniform periodic, the operator is inverted by 2D `rfft`; every other
+combination goes through 1D generalised eigendecomposition along each axis. [`solve!`](@ref)
+accepts both `AbstractMatrix` buffers of `size(basis)` and flat column-major `AbstractVector`
+buffers of length `nbasis(basis)`, and allocates zero bytes on preallocated arrays. Because the
+solver holds internal scratch buffers, it is not reentrant across tasks: give each task its own
+solver. A function right-hand side is called as `f(x, y)` when that method exists, `f((x, y))`
+otherwise.
+"""
 function HelmholtzSolverSpline(b::TensorProductBasis{DT, 2}, α::Real, β::Real) where {DT}
     α_dt, β_dt = _validate_helmholtz_params(DT, α, β)
     deflate = iszero(α_dt) ? _checkbasis2d(b) : false
