@@ -1,3 +1,4 @@
+using LinearAlgebra
 using PoissonSolvers
 using Random
 using SimpleSplines
@@ -49,6 +50,60 @@ end
     # answer: adding one changes nothing.
     ρ = PoissonSolvers.loadvector(solver, f)
     @test solve(solver, ρ .+ 1.0) ≈ φ
+end
+
+@testset "a graded periodic mesh deflates with the mass" begin
+    # On a non-uniform mesh the integrals of the basis functions, w = M𝟙, differ, so a deflation
+    # in the coefficients and one with the mass give different solutions. The reference is the
+    # bordered system [K w; wᵀ 0][u; λ] = [r; 0] in BigFloat: K u = r - λw with ∫u = wᵀu = 0,
+    # which is the mass-weighted deflation by definition and shares no code with the solver.
+    for T in (Float64, Float32), deg in (2, 3)
+
+        b = BSplineBasis(GradedMesh(32, (zero(T), T(1.3))), deg, Periodic())
+        q = SplineQuadrature(b)
+        M = BigFloat.(Matrix(mass_matrix(q)))
+        K = BigFloat.(Matrix(stiffness_matrix(q)))
+        n = nbasis(b)
+        w = M * ones(BigFloat, n)
+
+        ρ(x) = 3 * sin(2T(π) * x / T(1.3)) + cos(4T(π) * x / T(1.3)) + T(0.7)
+        p = PoissonSolverSpline(b)
+        r = PoissonSolvers.loadvector(p, ρ)
+        uref = ([K w; transpose(w) 0] \ [BigFloat.(r); 0])[1:n]
+
+        # The error bound is the condition of K on the complement of the constants times the
+        # rounding of the solve. κ is the spread of the generalised spectrum of (K, M) above its
+        # zero, about 300 here, which exceeds that condition (43 and 31 for degrees 2 and 3), so
+        # the bound errs high. The coefficient-space deflation misses the reference by 2.6 % of
+        # its maximum here, far above the bound in both precisions.
+        λ = eigvals(Symmetric(Float64.(K)), Symmetric(Float64.(M)))
+        κ = λ[end] / λ[2]
+        tol = 10 * κ * eps(T)
+        h = HelmholtzSolverSpline(b, 0, 1)
+        for u in (solve(p, r), solve(h, r))
+            @test norm(u - uref, Inf) ≤ tol * norm(uref, Inf)
+            # The solution has zero integral, not zero coefficient sum.
+            @test abs(dot(w, u)) ≤ tol * sum(w) * norm(uref, Inf)
+        end
+
+        # The load of a constant density is the constant times w, and it changes nothing.
+        @test norm(solve(p, r .+ T(2.5) .* T.(w)) - solve(p, r), Inf) ≤
+              tol * norm(uref, Inf)
+
+        # The deflation works on a copy, so the caller's right-hand side is left intact.
+        r0 = copy(r)
+        solve!(similar(r), p, r)
+        @test r == r0
+
+        # An aliased solve reads the right-hand side before it writes the result.
+        ua = copy(r)
+        @test isapprox(solve!(ua, p, ua), solve(p, r); rtol = 8 * eps(T))
+
+        # Only a periodic basis takes the deflation, so the constructor infers on both kinds.
+        bd = BSplineBasis(GradedMesh(32, (zero(T), T(1.3))), deg, Dirichlet())
+        @test @inferred(PoissonSolverSpline(b)) isa PoissonSolverSpline
+        @test @inferred(PoissonSolverSpline(bd)) isa PoissonSolverSpline
+    end
 end
 
 @testset "a second domain" begin
@@ -156,10 +211,10 @@ end
     solver = PoissonSolverSpline(b)
     S = stiffness_matrix(SplineQuadrature(b))
 
-    stored = count(!iszero, Matrix(SimpleSplines.mass_matrix(solver.stiffness)))
+    stored = count(!iszero, Matrix(SimpleSplines.mass_matrix(solver.stiffness.operator)))
     @test stored == count(!iszero, Matrix(S))
     @test stored < nbasis(b)^2 ÷ 4
-    @test eltype(solver.stiffness) == Float64
+    @test eltype(solver.stiffness.operator) == Float64
 
     # and the deflation is what makes that possible: the solution is still the mean-free one
     @test sum(solve(solver, randn(nbasis(b)))) ≈ 0 atol = 1e-12

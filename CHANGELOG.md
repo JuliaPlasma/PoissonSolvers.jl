@@ -12,7 +12,35 @@ the tags. That gap is deliberate, and is named rather than
 reconstructed, because a changelog assembled after the fact loses exactly the reasoning that
 makes it worth keeping. The record proper begins with the section below.
 
-## [Unreleased] — targeting 0.8.1
+## [Unreleased] — targeting 0.9.0
+
+### Breaking Changes
+
+- **A periodic 1D spline solve on a non-uniform mesh deflates the constants with the mass.**
+  `PoissonSolverSpline` and `HelmholtzSolverSpline` with `α == 0` on a `PeriodicBSplineBasis`
+  over a non-uniform mesh now remove the mean of ``\rho`` from the right-hand side and return the
+  solution with ``\int u \, dx = 0``. Before, SimpleSplines' `kernel = :project` removed the plain
+  mean of the load-vector coefficients and returned coefficients with zero sum; on a non-uniform
+  mesh that is neither the mean density nor a solution with zero integral. The 1D result now
+  agrees with the 2D solver, whose eigendecomposition deflates with the mass. How much a solution
+  changes depends on ``\rho``. Where ``\int \rho \, dx = 0``, the two deflations differ only by a
+  constant, so the derivative of the solution does not change. Where the mean of ``\rho`` is not
+  zero, the derivative changes as well: on 32 graded cells of degree 2 or 3,
+  ``\rho(x) = 3 \sin(2\pi x / L) + \cos(4\pi x / L) + 0.7`` on a period ``L`` changes the
+  solution by 2.6 % of its maximum, and ``\cos(2\pi x / L) + 0.7`` by 14 %. On a uniform mesh the
+  two deflations are the same, and a solution changes only in its last bits. A uniform periodic
+  `solve!` still allocates nothing.
+
+- **The `stiffness` field of `PoissonSolverSpline` is no longer a SimpleSplines `MassOperator` on
+  a periodic basis.** The third type parameter loses its bound, from
+  `PoissonSolverSpline{DT, QT <: SplineQuadrature{DT}, MT <: MassOperator{DT}}` to
+  `PoissonSolverSpline{DT, QT <: SplineQuadrature{DT}, MT}`. On every periodic basis, uniform or
+  not, `stiffness` holds the internal wrapper `PoissonSolvers.MassWeightedDeflation` around the
+  `MassOperator`, and so does the `operator` field of a 1D `HelmholtzSolverSpline` with
+  `α == 0` on a non-uniform periodic basis. A uniform periodic `HelmholtzSolverSpline` keeps its
+  FFT operator, and a Dirichlet basis keeps the bare `MassOperator`. Code that reads these fields
+  as a `MassOperator`, or dispatches on `MT <: MassOperator`, must unwrap the operator or accept
+  the wrapper.
 
 ### Changed
 

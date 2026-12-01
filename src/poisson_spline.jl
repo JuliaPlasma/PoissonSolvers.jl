@@ -27,13 +27,57 @@ function DirichletBasisSpline(domain, order, ncells)
 end
 
 # Constants lie in the kernel of the periodic stiffness matrix, so it is singular. `:project`
-# asks SimpleSplines for the solution with no constant component, which is the one the equation
-# determines: -φ'' = ρ says nothing whatever about the constants, and the deflation drops them
-# from the right-hand side and from the result alike. `PoissonSolverFFT` makes the same choice,
-# where the k = 0 factor is zero rather than 1/k². A Dirichlet basis has no constant in its
-# span, so its stiffness matrix is invertible and there is nothing to deflate.
+# asks SimpleSplines for a solution in the complement of the constants, which is what the
+# equation determines: -φ'' = ρ says nothing whatever about the constants. `PoissonSolverFFT`
+# makes the same choice, where the k = 0 factor is zero rather than 1/k². A Dirichlet basis has
+# no constant in its span, so its stiffness matrix is invertible and there is nothing to deflate.
 kernelmode(::PeriodicBSplineBasis) = :project
 kernelmode(::AbstractBSplineBasis) = :reject
+
+# SimpleSplines' `:project` deflates in the coefficients: it subtracts the plain mean of the
+# right-hand side and makes the coefficients of the result sum to zero. On a non-uniform mesh
+# that is neither the mean density nor a mean-free solution. This wrapper deflates with the
+# mass: with `w = M𝟙`, the integrals of the basis functions, it subtracts the load of the mean
+# density, `r - (Σr / Σw) w`, and shifts the result so that `∫u = wᵀu = 0`. That is the
+# deflation of the M-orthonormal eigenvectors of the 2D solver, so 1D and 2D agree. On a uniform
+# mesh `w` is constant and the two deflations coincide. `buf` keeps the caller's right-hand side
+# intact, and makes the solver not reentrant.
+struct MassWeightedDeflation{DT, OP <: MassOperator{DT}}
+    operator::OP
+    w::Vector{DT}
+    wsum::DT
+    buf::Vector{DT}
+end
+
+function MassWeightedDeflation(operator::MassOperator{DT}, q::SplineQuadrature{DT}) where {DT}
+    w = mass_matrix(q) * ones(DT, nbasis(basis(q)))
+    return MassWeightedDeflation{DT, typeof(operator)}(operator, w, sum(w), similar(w))
+end
+
+# The 1D operator of a Galerkin matrix `A` that has the constants in its kernel exactly when
+# `kernel === :project`. Only a periodic basis reaches `:project`, so every other basis takes the
+# bare operator by dispatch, and its constructor infers.
+function _operator_1d(A::AbstractMatrix, b::PeriodicBSplineBasis, q::SplineQuadrature, kernel)
+    op = mass_operator(A, b; kernel)
+    return kernel === :project ? MassWeightedDeflation(op, q) : op
+end
+
+function _operator_1d(A::AbstractMatrix, b::AbstractBSplineBasis, ::SplineQuadrature, kernel)
+    return mass_operator(A, b; kernel)
+end
+
+function _apply_operator_1d!(out::AbstractVector, op::MassOperator, rhs::AbstractVector)
+    return mass_solve!(out, op, rhs)
+end
+
+function _apply_operator_1d!(out::AbstractVector, d::MassWeightedDeflation{DT},
+        rhs::AbstractVector) where {DT}
+    s = sum(rhs) / d.wsum
+    d.buf .= rhs .- s .* d.w
+    mass_solve!(out, d.operator, d.buf)
+    out .-= dot(d.w, out) / d.wsum
+    return out
+end
 
 # The kernel of the stiffness matrix holds exactly the constants the basis represents, which is
 # what `polynomial_reproduction ≥ 0` reports. The periodic basis is the one such case treated
@@ -58,30 +102,33 @@ A B-spline Galerkin solver for ``-\phi'' = \rho`` on `basis`.
 
 The stiffness matrix is factorised once, through the representation `SimpleSplines` chooses for
 the basis: an FFT for a periodic uniform basis, a banded Cholesky for a Dirichlet one. Both make
-[`solve!`](@ref) allocation-free when it is given a coefficient vector. Given a function, it
-allocates the load vector it samples first — see [`loadvector`](@ref).
+[`solve!`](@ref) allocation-free when it is given a coefficient vector. A periodic basis on a
+non-uniform mesh goes through a sparse Cholesky factorisation, whose solve allocates. Given a
+function, [`solve!`](@ref) allocates the load vector it samples first — see [`loadvector`](@ref).
 
 A periodic stiffness matrix is singular, since ``-\phi'' = \rho`` determines the solution only up
-to a constant. The factorisation deflates that constant, so [`solve!`](@ref) returns the mean-free
-solution, and what the operator holds is the assembly itself, which is ``O(N)`` sparse.
+to a constant. The solver deflates that constant with the mass: it removes the mean of ``\rho``
+from the right-hand side and returns the solution with ``\int \phi \, dx = 0``, on uniform and
+non-uniform meshes alike, as the 2D solver does. What the operator holds is the assembly itself,
+which is ``O(N)`` sparse.
 
-A periodic factorisation holds transform scratch of its own, which is what makes that possible, so
-a periodic solver is not reentrant: two tasks must not call [`solve!`](@ref) on one of them, even
-with distinct result vectors. The Dirichlet factorisation carries no scratch and does not share
-this. Give each task its own solver rather than depending on which one it has.
+A periodic solver holds scratch of its own: the buffer of the deflation, and on a uniform mesh the
+transform scratch that keeps the solve allocation-free. So a periodic solver is not reentrant: two
+tasks must not call [`solve!`](@ref) on one of them, even with distinct result vectors. The
+Dirichlet factorisation carries no scratch and does not share this. Give each task its own solver
+rather than depending on which one it has.
 
 The basis must be periodic or Dirichlet-recombined. Any other basis represents the constants,
 which leaves the stiffness matrix singular; the constructor rejects it.
 """
-struct PoissonSolverSpline{DT, QT <: SplineQuadrature{DT},
-    MT <: MassOperator{DT}} <: PoissonSolver{DT}
+struct PoissonSolverSpline{DT, QT <: SplineQuadrature{DT}, MT} <: PoissonSolver{DT}
     quadrature::QT
     stiffness::MT
 
     function PoissonSolverSpline(b::AbstractBSplineBasis{DT}) where {DT}
         checkbasis(b)
         q = SplineQuadrature(b)
-        S = mass_operator(stiffness_matrix(q), b; kernel = kernelmode(b))
+        S = _operator_1d(stiffness_matrix(q), b, q, kernelmode(b))
         new{DT, typeof(q), typeof(S)}(q, S)
     end
 end
@@ -115,6 +162,6 @@ discretise(p::PoissonSolverSpline{DT}, f) where {DT} = loadvector(p, x -> DT(f(x
 
 function solve!(result::AbstractVector, p::PoissonSolverSpline, rhs::AbstractVector)
     checklengths(result, p, rhs)
-    mass_solve!(result, p.stiffness, rhs)
+    _apply_operator_1d!(result, p.stiffness, rhs)
     return result
 end
