@@ -81,9 +81,9 @@
 
 ### K8 · 2D `solve` with a mismatched RHS element type silently narrows floats and throws `InexactError` on integers.
 
-- **location:** `src/helmholtz_spline.jl:171`
+- **location:** `src/spline_solvers.jl:53`
 - **evidence:** Matching 1D `solve(p::PoissonSolver, rhs::AbstractVector) = solve!(similar(rhs), p, rhs)`
-  in `src/poisson.jl:68`, 2D `solve(p::_SplineSolver2D, rhs::AbstractMatrix)` writes into
+  in `src/poisson.jl:68`, 2D `solve(p::SplineSolver{2}, rhs::AbstractMatrix)` writes into
   `similar(rhs)` through `DT`-typed scratch arrays. On a `Float32` 2D periodic `PoissonSolverSpline`
   `p32`, `solve(p32, randn(Float64, size(p32)))` returns a `Matrix{Float64}` whose entries equal
   `Float64.(solve(p32, Float32.(rhs)))` (maximum difference `0.0`), while

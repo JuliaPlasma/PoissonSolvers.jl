@@ -213,12 +213,6 @@ function _solve_2d!(result::AbstractVecOrMat, sz::Tuple{Int, Int}, op,
     return _apply_operator_2d!(result, op, rhs)
 end
 
-struct PoissonSolverSpline2D{DT, QT <: TensorProductQuadrature{DT, 2}, OP} <:
-       PoissonSolver{DT}
-    quadrature::QT
-    operator::OP
-end
-
 @doc raw"""
     PoissonSolverSpline(b::TensorProductBasis{DT, 2})
 
@@ -246,7 +240,7 @@ function PoissonSolverSpline(b::TensorProductBasis{DT, 2}) where {DT}
     deflate = _checkbasis2d(b)
     q = TensorProductQuadrature(b)
     op = _build_spline_operator_2d(q, zero(DT), one(DT), deflate)
-    return PoissonSolverSpline2D{DT, typeof(q), typeof(op)}(q, op)
+    return PoissonSolverSpline{2, DT, typeof(q), typeof(op)}(q, op)
 end
 
 PoissonSolver(b::TensorProductBasis{DT, 2}) where {DT} = PoissonSolverSpline(b)
@@ -260,6 +254,3 @@ function _potential_coeffs(b::TensorProductBasis{DT, 2}, solver,
     solve!(coeffs, solver, init_rhs)
     return coeffs
 end
-
-basis(p::PoissonSolverSpline2D) = basis(p.quadrature)
-Base.length(p::PoissonSolverSpline2D) = nbasis(basis(p.quadrature))

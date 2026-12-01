@@ -91,9 +91,23 @@ end
 checkbasis(::PeriodicBSplineBasis) = nothing
 
 @doc raw"""
-    PoissonSolverSpline(basis)
+    PoissonSolverSpline{N, DT, QT, OP}
 
-A B-spline Galerkin solver for ``-\phi'' = \rho`` on `basis`.
+A B-spline Galerkin solver for ``-\Delta \phi = \rho`` in `N` dimensions, with element type `DT`.
+It holds the quadrature `QT` of its basis and the operator `OP` that inverts the stiffness
+matrix. Build it from a basis, which sets `N`: a 1D B-spline basis gives `N = 1`, and a
+`TensorProductBasis{DT, 2}` gives `N = 2`. A method that dispatches on `PoissonSolverSpline`
+takes every dimension; `PoissonSolverSpline{2}` takes only the 2D solver.
+"""
+struct PoissonSolverSpline{N, DT, QT, OP} <: PoissonSolver{DT}
+    quadrature::QT
+    operator::OP
+end
+
+@doc raw"""
+    PoissonSolverSpline(basis::AbstractBSplineBasis)
+
+A 1D B-spline Galerkin solver for ``-\phi'' = \rho`` on `basis`.
 
 The stiffness matrix is factorised once, through the representation `SimpleSplines` chooses for
 the basis: an FFT for a periodic uniform basis, a banded Cholesky for a Dirichlet one. Both make
@@ -116,47 +130,14 @@ rather than depending on which one it has.
 The basis must be periodic or Dirichlet-recombined. Any other basis represents the constants,
 which leaves the stiffness matrix singular; the constructor rejects it.
 """
-struct PoissonSolverSpline{DT, QT <: SplineQuadrature{DT}, MT} <: PoissonSolver{DT}
-    quadrature::QT
-    stiffness::MT
-
-    function PoissonSolverSpline(b::AbstractBSplineBasis{DT}) where {DT}
-        checkbasis(b)
-        q = SplineQuadrature(b)
-        S = _operator_1d(stiffness_matrix(q), b, q, kernelmode(b))
-        new{DT, typeof(q), typeof(S)}(q, S)
-    end
+function PoissonSolverSpline(b::AbstractBSplineBasis{DT}) where {DT}
+    checkbasis(b)
+    q = SplineQuadrature(b)
+    S = _operator_1d(stiffness_matrix(q), b, q, kernelmode(b))
+    return PoissonSolverSpline{1, DT, typeof(q), typeof(S)}(q, S)
 end
 
 PoissonSolver(b::AbstractBSplineBasis) = PoissonSolverSpline(b)
 PoissonSolution(b::AbstractBSplineBasis, coeffs::AbstractVector) = Spline(b, coeffs)
 
-basis(p::PoissonSolverSpline) = basis(p.quadrature)
 ndofs(b::AbstractBSplineBasis) = nbasis(b)
-Base.length(p::PoissonSolverSpline) = nbasis(p.quadrature)
-
-"""
-    loadvector(p::PoissonSolverSpline, f)
-
-The Galerkin load vector ``\\int f \\phi_i \\, dx`` of the function `f`.
-
-This is not `SimpleSplines.l2_projection`, which solves with the mass matrix as well. A Poisson
-right-hand side is the load vector itself.
-
-It returns a fresh vector, so [`solve!`](@ref) on a function allocates one per call. Build the
-load vector once and solve with that where the allocation matters.
-"""
-function loadvector(p::PoissonSolverSpline, f)
-    q = p.quadrature
-    basis_values(q, 0) * (quadrature_weights(q) .* f.(quadrature_nodes(q)))
-end
-
-# Convert each sample to the solver's element type. Capturing the type parameter `DT` keeps
-# the conversion closure inferable when `loadvector` specialises on it.
-discretise(p::PoissonSolverSpline{DT}, f) where {DT} = loadvector(p, x -> DT(f(x)))
-
-function solve!(result::AbstractVector, p::PoissonSolverSpline, rhs::AbstractVector)
-    checklengths(result, p, rhs)
-    _apply_operator_1d!(result, p.stiffness, rhs)
-    return result
-end

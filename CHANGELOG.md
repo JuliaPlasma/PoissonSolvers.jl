@@ -31,6 +31,16 @@ makes it worth keeping. The record proper begins with the section below.
   two deflations are the same, and a solution changes only in its last bits. A uniform periodic
   `solve!` still allocates nothing.
 
+- **`PoissonSolverSpline` and `HelmholtzSolverSpline` are one type each for every dimension.**
+  Both are now `{N, DT, QT, OP}`, with the dimension `N` first, and both hold the fields
+  `quadrature` and `operator`. The basis sets `N`: a 1D B-spline basis gives `N = 1`, a
+  `TensorProductBasis{T, 2}` gives `N = 2`. `PoissonSolverSpline(bx ⊗ by)` returns a
+  `PoissonSolverSpline{2, …}`; it returned a separate internal type, `PoissonSolverSpline2D`,
+  which is gone, so a method of `PoissonSolverSpline` did not reach the 2D solver. The 1D field
+  `stiffness` of `PoissonSolverSpline` is now `operator`. Code that names the old type parameters,
+  `PoissonSolverSpline{DT}` or `HelmholtzSolverSpline{DT}`, must name `PoissonSolverSpline{N, DT}`
+  or `HelmholtzSolverSpline{N, DT}`. The constructors, the solves and their results do not change.
+
 ### Changed
 
 - **The README describes every backend.** It named only the 1D spectral and B-spline solvers.

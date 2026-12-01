@@ -8,6 +8,7 @@ if "core" in GROUPS
     @safetestset "FFT Solvers" include("poisson_fft.jl")
     @safetestset "Spline Solvers" include("poisson_spline.jl")
     @safetestset "2D Spline and Helmholtz Solvers" include("poisson_spline_2d.jl")
+    @safetestset "Spline Solver Types" include("spline_solvers.jl")
     @safetestset "Matrix-Free Solvers" include("matrixfree.jl")
     @safetestset "Tight Float32 solves" include("verification/tight_solves.jl")
     @safetestset "Potential" include("potential.jl")

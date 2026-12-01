@@ -206,10 +206,10 @@ end
     solver = PoissonSolverSpline(b)
     S = stiffness_matrix(SplineQuadrature(b))
 
-    stored = count(!iszero, Matrix(SimpleSplines.mass_matrix(solver.stiffness.operator)))
+    stored = count(!iszero, Matrix(SimpleSplines.mass_matrix(solver.operator.operator)))
     @test stored == count(!iszero, Matrix(S))
     @test stored < nbasis(b)^2 ÷ 4
-    @test eltype(solver.stiffness.operator) == Float64
+    @test eltype(solver.operator.operator) == Float64
 
     # and the deflation is what makes that possible: the solution is still the mean-free one
     @test sum(solve(solver, randn(nbasis(b)))) ≈ 0 atol = 1e-12
