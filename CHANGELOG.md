@@ -32,16 +32,38 @@ makes it worth keeping. The record proper begins with the section below.
   `solve!` still allocates nothing.
 
 - **`PoissonSolverSpline` and `HelmholtzSolverSpline` are one type each for every dimension.**
-  Both are now `{N, DT, QT, OP}`, with the dimension `N` first, and both hold the fields
-  `quadrature` and `operator`. The basis sets `N`: a 1D B-spline basis gives `N = 1`, a
-  `TensorProductBasis{T, 2}` gives `N = 2`. `PoissonSolverSpline(bx ⊗ by)` returns a
-  `PoissonSolverSpline{2, …}`, so a method of `PoissonSolverSpline` reaches the 2D solver too.
-  The separate internal type `PoissonSolverSpline2D` is removed. The 1D field `stiffness` of
-  `PoissonSolverSpline` is now `operator`. Code that names the old type parameters,
-  `PoissonSolverSpline{DT}` or `HelmholtzSolverSpline{DT}`, must name `PoissonSolverSpline{N, DT}`
-  or `HelmholtzSolverSpline{N, DT}`. The old spelling raises no error: `PoissonSolverSpline{Float64}`
-  takes `Float64` as `N` and matches no solver, so a method or a field bound written with it
-  silently stops applying. The constructors, the solves and their results do not change.
+  They are `PoissonSolverSpline{DT, N, QT, OP}` and `HelmholtzSolverSpline{DT, N, QT, OP}`, with
+  the element type first and the dimension `N` second, and both hold the fields `quadrature` and
+  `operator`; `HelmholtzSolverSpline` also holds `α` and `β`. The basis sets `N`: a 1D B-spline
+  basis gives `N = 1`, a `TensorProductBasis{T, 2}` gives `N = 2`. In 0.8.0,
+  `PoissonSolverSpline(bx ⊗ by)` returned the separate internal type `PoissonSolverSpline2D`,
+  which was not a `PoissonSolverSpline`. That type is removed, and `PoissonSolverSpline(bx ⊗ by)`
+  returns a `PoissonSolverSpline{T, 2, …}`. The internal aliases `HelmholtzSolverSpline1D` and
+  `HelmholtzSolverSpline2D` are removed too; none of these four names was exported. The 1D field
+  `stiffness` of `PoissonSolverSpline` is now `operator`, and `HelmholtzSolverSpline{DT, QT, OP}`
+  of 0.8.0 gains `N` as its second parameter. `PoissonSolverSpline{DT}` and
+  `HelmholtzSolverSpline{DT}` keep their meaning, a match on the element type, so a bound such as
+  `PT <: PoissonSolverSpline{T}` still works. But `PoissonSolverSpline` and
+  `PoissonSolverSpline{T}` now also match the 2D solver, so a method or an `isa` check written for
+  the 1D solver also accepts a 2D one. Restrict it with `PoissonSolverSpline{T, 1}` or
+  `PoissonSolverSpline{<:Any, 1}`. Code that names the later parameters must insert `N`:
+  `PoissonSolverSpline{DT, QT, MT}` becomes `PoissonSolverSpline{DT, 1, QT, OP}`. The old spelling
+  raises no error: `QT` in second place is read as `N`, and the type matches no solver. For a 1D
+  solver `p` with quadrature type `QT`, `p isa PoissonSolverSpline{Float64, QT}` is `false`, and so
+  is `p isa HelmholtzSolverSpline{Float64, QT}` for a Helmholtz solver, while
+  `p isa PoissonSolverSpline{Float64, 1, QT}` is `true`. The constructors, the solves and their
+  results do not change.
+
+- **The operator of a periodic 1D solver is no longer a bare SimpleSplines `MassOperator`.** On
+  every periodic 1D basis, uniform or not, the `operator` field of `PoissonSolverSpline` holds the
+  internal wrapper `PoissonSolvers.MassWeightedDeflation` around the `MassOperator`. In 0.8.0 the
+  field, then called `stiffness`, held the `MassOperator` itself, and the parameter was bound by
+  `MT <: MassOperator{DT}`; the parameter `OP` has no bound now. The `operator` field of a 1D
+  `HelmholtzSolverSpline` with `α == 0` on a non-uniform periodic basis holds the same wrapper. A
+  uniform periodic `HelmholtzSolverSpline` keeps its FFT operator, and with `α > 0` on a
+  non-uniform periodic basis, and on a Dirichlet basis, the operator is the bare `MassOperator`.
+  Code that reads the field as a `MassOperator`, or dispatches on a `MassOperator` parameter, must
+  unwrap the operator or accept the wrapper.
 
 ### Changed
 
