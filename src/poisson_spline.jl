@@ -99,7 +99,9 @@ matrix. Build it from a basis, which sets `N`: a 1D B-spline basis gives `N = 1`
 `TensorProductBasis{DT, 2}` gives `N = 2`. A method that dispatches on `PoissonSolverSpline`
 takes every dimension; `PoissonSolverSpline{2}` takes only the 2D solver.
 """
-struct PoissonSolverSpline{N, DT, QT, OP} <: PoissonSolver{DT}
+struct PoissonSolverSpline{
+    N, DT, QT <: Union{SplineQuadrature{DT}, TensorProductQuadrature{DT, N}}, OP} <:
+       PoissonSolver{DT}
     quadrature::QT
     operator::OP
 end

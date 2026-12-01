@@ -67,7 +67,9 @@ A B-spline Galerkin solver for the screened Poisson / Helmholtz equation in `N` 
 element type `DT`. It has the layout of [`PoissonSolverSpline`](@ref), the quadrature `QT` and the
 operator `OP`, and also holds `α` and `β`. Build it from a basis, which sets `N`.
 """
-struct HelmholtzSolverSpline{N, DT, QT, OP} <: PoissonSolver{DT}
+struct HelmholtzSolverSpline{
+    N, DT, QT <: Union{SplineQuadrature{DT}, TensorProductQuadrature{DT, N}}, OP} <:
+       PoissonSolver{DT}
     quadrature::QT
     operator::OP
     α::DT

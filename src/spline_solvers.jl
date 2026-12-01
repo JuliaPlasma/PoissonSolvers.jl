@@ -7,7 +7,8 @@ basis(p::SplineSolver) = basis(p.quadrature)
 Base.length(p::SplineSolver) = nbasis(basis(p.quadrature))
 
 """
-    loadvector(p::PoissonSolverSpline, f)
+    loadvector(p::PoissonSolverSpline{1}, f)
+    loadvector(p::HelmholtzSolverSpline{1}, f)
 
 The Galerkin load vector ``\\int f \\phi_i \\, dx`` of the function `f`.
 
