@@ -14,14 +14,17 @@ Solvers for the Poisson equation `-Δϕ = ρ` in one and two dimensions, with th
 - **a B-spline Galerkin solver** on the bases of
   [SimpleSplines](https://github.com/JuliaDEC/SimpleSplines.jl), of any order, which converges at
   the order of the basis and evaluates wherever it is asked. In 1D it takes a periodic or a
-  homogeneous-Dirichlet basis; in 2D a tensor-product basis `bx ⊗ by`.
+  homogeneous-Dirichlet basis; in 2D a tensor-product basis `bx ⊗ by`, periodic on both axes or
+  Dirichlet on at least one.
 
 `HelmholtzSolverSpline` solves the screened Poisson (Helmholtz) problem `(α - βΔ)u = f` on the same
-1D and 2D B-spline bases.
+1D and 2D B-spline bases, and with `α > 0` on every boundary condition, `Free()` and `Neumann()`
+included.
 
 A `Potential` pairs a solution with the solver that produced it, so a changing source is re-solved
-in place. A solve from a preallocated array allocates nothing, on every backend; a solve from a
-function allocates the right-hand side it samples first.
+in place. A solve from a preallocated array allocates nothing, on every backend and basis except a
+periodic 1D B-spline basis on a non-uniform mesh. A solve from a function allocates the right-hand
+side it samples first.
 
 ```julia
 using PoissonSolvers
