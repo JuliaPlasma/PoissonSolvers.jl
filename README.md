@@ -5,17 +5,26 @@
 [![Build Status](https://github.com/JuliaPlasma/PoissonSolvers.jl/actions/workflows/CI.yml/badge.svg?branch=main)](https://github.com/JuliaPlasma/PoissonSolvers.jl/actions/workflows/CI.yml?query=branch%3Amain)
 [![Coverage](https://codecov.io/gh/JuliaPlasma/PoissonSolvers.jl/branch/main/graph/badge.svg)](https://codecov.io/gh/JuliaPlasma/PoissonSolvers.jl)
 
-Solvers for the one-dimensional Poisson equation `-Δϕ = ρ`, with two backends:
+Solvers for the Poisson equation `-Δϕ = ρ` in one and two dimensions, with these backends:
 
-- **a spectral solver** on a uniform periodic grid, which diagonalises the Laplacian by FFT and
+- **a spectral solver** on a uniform periodic 1D grid, which diagonalises the Laplacian by FFT and
   evaluates the solution at the nearest grid point;
-- **a B-spline Galerkin solver** on the periodic and homogeneous-Dirichlet bases of
+- **a matrix-free solver** on the same grid, which applies a central difference stencil of order 2
+  or 4 by conjugate gradients;
+- **a B-spline Galerkin solver** on the bases of
   [SimpleSplines](https://github.com/JuliaDEC/SimpleSplines.jl), of any order, which converges at
-  the order of the basis and evaluates wherever it is asked.
+  the order of the basis and evaluates wherever it is asked. In 1D it takes a periodic or a
+  homogeneous-Dirichlet basis; in 2D a tensor-product basis `bx ⊗ by`, periodic on both axes or
+  Dirichlet on at least one.
+
+`HelmholtzSolverSpline` solves the screened Poisson (Helmholtz) problem `(α - βΔ)u = f` on the same
+1D and 2D B-spline bases, and with `α > 0` on every boundary condition, `Free()` and `Neumann()`
+included.
 
 A `Potential` pairs a solution with the solver that produced it, so a changing source is re-solved
-in place. A solve from a vector allocates nothing, on both backends; a solve from a function
-allocates the right-hand side it samples first.
+in place. A solve from a preallocated array allocates nothing, on every backend and basis except a
+periodic 1D B-spline basis on a non-uniform mesh. A solve from a function allocates the right-hand
+side it samples first.
 
 ```julia
 using PoissonSolvers
@@ -37,7 +46,9 @@ PoissonSolvers.update!(ϕ)      # and re-solve with no allocation at all
 `update!` is deliberately not exported: the name is a common generic, and a caller that has
 another one in scope should not have to disambiguate.
 
-Use `DirichletBasisSpline` where the problem is not periodic, and `FFTWBasis` for the grid solver.
+Use `DirichletBasisSpline` where the problem is not periodic, `FFTWBasis` for the spectral grid
+solver, and `FiniteDifferenceBasis` for the matrix-free one. The documentation shows the 2D and
+Helmholtz solvers.
 
 
 ## Development

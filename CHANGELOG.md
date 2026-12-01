@@ -31,6 +31,12 @@ makes it worth keeping. The record proper begins with the section below.
   two deflations are the same, and a solution changes only in its last bits. A uniform periodic
   `solve!` still allocates nothing.
 
+### Changed
+
+- **The README describes every backend.** It named only the 1D spectral and B-spline solvers.
+  It now names the matrix-free solver, the 2D tensor-product B-spline solver and
+  `HelmholtzSolverSpline` too. This closes K9 of `KNOWN_ISSUES.md`. No code changes.
+
 ## [0.8.0] — 2026-12-01
 
 ### Breaking Changes

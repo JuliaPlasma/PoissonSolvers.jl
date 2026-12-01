@@ -91,15 +91,6 @@
 - **kind:** found late
 - **found:** 2026-11-30
 
-### K9 · `README.md` still describes only one-dimensional solvers.
-
-- **location:** `README.md:8`
-- **evidence:** `README.md:8` reads ``Solvers for the one-dimensional Poisson equation `-Δϕ = ρ`,
-  with two backends:``, omitting `PoissonSolverMatrixFree`, the 2D tensor-product B-spline Poisson
-  solver, and 1D/2D `HelmholtzSolverSpline`.
-- **kind:** docs
-- **found:** 2026-11-30
-
 ### K10 · A 2D spline solve with right-hand side entries near `floatmax` returns non-finite values.
 
 - **location:** `src/poisson_spline_2d.jl:161`
