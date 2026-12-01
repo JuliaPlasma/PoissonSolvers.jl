@@ -12,6 +12,14 @@ the tags. That gap is deliberate, and is named rather than
 reconstructed, because a changelog assembled after the fact loses exactly the reasoning that
 makes it worth keeping. The record proper begins with the section below.
 
+## [Unreleased] — targeting 0.8.1
+
+### Changed
+
+- **The README describes every backend.** It named only the 1D spectral and B-spline solvers.
+  It now names the matrix-free solver, the 2D tensor-product B-spline solver and
+  `HelmholtzSolverSpline` too. This closes K9 of `KNOWN_ISSUES.md`. No code changes.
+
 ## [0.8.0] — 2026-12-01
 
 ### Breaking Changes
