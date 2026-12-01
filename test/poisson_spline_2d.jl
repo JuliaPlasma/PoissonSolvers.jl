@@ -484,9 +484,10 @@ end
                     A = W(T(α)) * M + W(T(β)) * K
                     rhs_w = W.(r)
                     if iszero(α) && is_per
-                        # SimpleSplines `mass_operator(..., kernel = :project)` projects
-                        # orthogonally to the constant vector in l2 (`sum(r) / n`).
-                        rhs_w = rhs_w .- sum(rhs_w) / n
+                        # The periodic deflation removes the load of the mean density,
+                        # `(Σr / Σw) w` with `w = M𝟙`; on a uniform mesh `w` is constant.
+                        w = M * ones(W, n)
+                        rhs_w = rhs_w .- (sum(rhs_w) / sum(w)) .* w
                     end
                     @test backward_error(A, rhs_w, W.(u)) <= 100 * eps(T)
 

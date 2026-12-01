@@ -60,10 +60,6 @@ function _apply_operator_1d!(out::AbstractVector, op::SplineOperator1DFFT{DT},
     return out
 end
 
-function _apply_operator_1d!(out::AbstractVector, op::MassOperator, rhs::AbstractVector)
-    return mass_solve!(out, op, rhs)
-end
-
 @doc raw"""
     HelmholtzSolverSpline(basis, α, β)
 
@@ -118,7 +114,7 @@ struct HelmholtzSolverSpline{DT, QT, OP} <: PoissonSolver{DT}
         else
             α_dt * mass_matrix(q) + β_dt * stiffness_matrix(q)
         end
-        op = mass_operator(A, b; kernel)
+        op = _operator_1d(A, b, q, kernel)
         return new{DT, typeof(q), typeof(op)}(q, op, α_dt, β_dt)
     end
 

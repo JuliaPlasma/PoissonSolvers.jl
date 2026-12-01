@@ -12,6 +12,21 @@ the tags. That gap is deliberate, and is named rather than
 reconstructed, because a changelog assembled after the fact loses exactly the reasoning that
 makes it worth keeping. The record proper begins with the section below.
 
+## [Unreleased] — targeting 0.9.0
+
+### Breaking Changes
+
+- **A periodic 1D spline solve on a non-uniform mesh deflates the constants with the mass.**
+  `PoissonSolverSpline` and `HelmholtzSolverSpline` with `α == 0` on a `PeriodicBSplineBasis`
+  over a non-uniform mesh now remove the mean of ``\rho`` from the right-hand side and return the
+  solution with ``\int u \, dx = 0``. Before, SimpleSplines' `kernel = :project` removed the plain
+  mean of the load-vector coefficients and returned coefficients with zero sum; on a non-uniform
+  mesh that is neither the mean density nor a solution with zero integral. The 1D result now
+  agrees with the 2D solver, whose eigendecomposition deflates with the mass. On a graded mesh of
+  32 cells the solution changes by about 0.4 % of its maximum, and a right-hand side with a
+  non-zero mean changes it more. On a uniform mesh the two deflations are the same, and a solution
+  changes only in its last bits. A uniform periodic `solve!` still allocates nothing.
+
 ## [0.8.0] — 2026-12-01
 
 ### Breaking Changes
