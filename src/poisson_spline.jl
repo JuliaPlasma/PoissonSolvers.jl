@@ -55,10 +55,15 @@ function MassWeightedDeflation(operator::MassOperator{DT}, q::SplineQuadrature{D
 end
 
 # The 1D operator of a Galerkin matrix `A` that has the constants in its kernel exactly when
-# `kernel === :project`.
-function _operator_1d(A::AbstractMatrix, b::AbstractBSplineBasis, q::SplineQuadrature, kernel)
+# `kernel === :project`. Only a periodic basis reaches `:project`, so every other basis takes the
+# bare operator by dispatch, and its constructor infers.
+function _operator_1d(A::AbstractMatrix, b::PeriodicBSplineBasis, q::SplineQuadrature, kernel)
     op = mass_operator(A, b; kernel)
     return kernel === :project ? MassWeightedDeflation(op, q) : op
+end
+
+function _operator_1d(A::AbstractMatrix, b::AbstractBSplineBasis, ::SplineQuadrature, kernel)
+    return mass_operator(A, b; kernel)
 end
 
 function _apply_operator_1d!(out::AbstractVector, op::MassOperator, rhs::AbstractVector)

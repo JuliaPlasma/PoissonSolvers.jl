@@ -98,6 +98,11 @@ end
         # An aliased solve reads the right-hand side before it writes the result.
         ua = copy(r)
         @test isapprox(solve!(ua, p, ua), solve(p, r); rtol = 8 * eps(T))
+
+        # Only a periodic basis takes the deflation, so the constructor infers on both kinds.
+        bd = BSplineBasis(GradedMesh(32, (zero(T), T(1.3))), deg, Dirichlet())
+        @test @inferred(PoissonSolverSpline(b)) isa PoissonSolverSpline
+        @test @inferred(PoissonSolverSpline(bd)) isa PoissonSolverSpline
     end
 end
 

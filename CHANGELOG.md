@@ -31,6 +31,17 @@ makes it worth keeping. The record proper begins with the section below.
   two deflations are the same, and a solution changes only in its last bits. A uniform periodic
   `solve!` still allocates nothing.
 
+- **The `stiffness` field of `PoissonSolverSpline` is no longer a SimpleSplines `MassOperator` on
+  a periodic basis.** The third type parameter loses its bound, from
+  `PoissonSolverSpline{DT, QT <: SplineQuadrature{DT}, MT <: MassOperator{DT}}` to
+  `PoissonSolverSpline{DT, QT <: SplineQuadrature{DT}, MT}`. On every periodic basis, uniform or
+  not, `stiffness` holds the internal wrapper `PoissonSolvers.MassWeightedDeflation` around the
+  `MassOperator`, and so does the `operator` field of a 1D `HelmholtzSolverSpline` with
+  `α == 0` on a non-uniform periodic basis. A uniform periodic `HelmholtzSolverSpline` keeps its
+  FFT operator, and a Dirichlet basis keeps the bare `MassOperator`. Code that reads these fields
+  as a `MassOperator`, or dispatches on `MT <: MassOperator`, must unwrap the operator or accept
+  the wrapper.
+
 ### Changed
 
 - **The README describes every backend.** It named only the 1D spectral and B-spline solvers.
