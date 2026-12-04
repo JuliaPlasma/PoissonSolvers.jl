@@ -12,6 +12,14 @@ the tags. That gap is deliberate, and is named rather than
 reconstructed, because a changelog assembled after the fact loses exactly the reasoning that
 makes it worth keeping. The record proper begins with the section below.
 
+## [Unreleased] — targeting 0.9.1
+
+### Changed
+
+- **Compat-only bump:** Widen `SimpleSplines` `[compat]` to `"0.4, 0.5, 0.6"` (no behavioural or
+  interface change; all `PoissonSolvers` spline solvers already dispatch on `AbstractBSplineBasis`
+  and `TensorProductBasis`).
+
 ## [0.9.0] — 2026-12-01
 
 ### Breaking Changes
