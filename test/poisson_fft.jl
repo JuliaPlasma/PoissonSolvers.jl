@@ -48,19 +48,32 @@ end
     # The reference is the grid point at the smallest periodic distance. A point whose periodic
     # image lies in the last half cell is nearest to the image of the first grid point at `b`.
     rng = Xoshiro(20261212)
-    for domain in ((0.0, 1.0), (-2π, 2π)), n in (4, 64)
-
-        a, b = domain
+    for T in (Float64, Float32), domain in ((0.0, 1.0), (-2π, 2π)), n in (4, 64)
+        a, b = T.(domain)
         L = b - a
-        grid = FFTWBasis(domain, n)
-        fd = FiniteDifferenceBasis(domain, n)
+        grid = FFTWBasis((a, b), n)
+        fd = FiniteDifferenceBasis((a, b), n)
         xs = grid.xgrid[1:n]
-        for x in a .- L .+ 3L .* rand(rng, 200)
+        for x in T.(a .- L .+ 3L .* rand(rng, 200))
             i = argmin([abs(mod(x - xi + L / 2, L) - L / 2) for xi in xs])
             @test nearest_index(grid, x) == i
             @test nearest_index(fd, x) == i
         end
     end
+
+    # A Float32 coordinate millions of periods out still finds its nearest point. From 2^21 on,
+    # `x / Δx` is an integer above 2^23, where subtracting 1/2 before rounding is not exact.
+    grid = FFTWBasis((0.0f0, 1.0f0), 4)
+    xs = big.(grid.xgrid[1:4])
+    for x in Float32.(2.0^21 .* (1 .+ 7 .* rand(rng, 200)))
+        i = argmin([abs(mod(big(x) - xi + 1 // 2, 1) - 1 // 2) for xi in xs])
+        @test nearest_index(grid, x) == i
+    end
+
+    # A point at the midpoint of two grid points takes the left one, across the seam too.
+    grid = FFTWBasis((0.0, 1.0), 4)
+    @test nearest_index.(Ref(grid), [0.125, 0.375, 0.625, 0.875, -0.125, 1.125]) ==
+          [1, 2, 3, 4, 4, 1]
 
     s = PoissonSolvers.PoissonSolution(FFTWBasis((0.0, 1.0), 4), [10.0, 20.0, 30.0, 40.0])
     @test s.([0.8, 0.9, 0.99, -0.05, 1.05]) == [40.0, 10.0, 10.0, 10.0, 10.0]

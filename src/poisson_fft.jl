@@ -31,11 +31,13 @@ function nearest_indices(b::FFTWBasis, x)
     return (mod(i1 - 1, length(b)) + 1, mod(i2 - 1, length(b)) + 1)
 end
 
-# The grid point at the smallest periodic distance. `ceil(t - 1/2)` rounds a midpoint down, to
-# the left neighbour, and `mod` maps the image of the first point at `b` back to index 1.
+# The grid point at the smallest periodic distance. A midpoint goes to the left neighbour, and
+# `mod` maps the image of the first point at `b` back to index 1. The remainder `t - i` keeps
+# every digit of a large `t`, which `t - 1/2` would round away.
 function nearest_index(b::FFTWBasis, x)
     t = (x - b.domain[begin]) / b.Δx
-    return mod(ceil(Int, t - one(t) / 2), length(b)) + 1
+    i = floor(Int, t)
+    return mod(i + (t - i > one(t) / 2), length(b)) + 1
 end
 
 """
