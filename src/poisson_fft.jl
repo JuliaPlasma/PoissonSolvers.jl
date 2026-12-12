@@ -1,8 +1,6 @@
 using FFTW
 using LinearAlgebra
 
-fftmod(x, domain) = mod(x - domain[begin], domain[end] - domain[begin]) + domain[begin]
-
 """
     FFTWBasis(domain, ngrid)
 
@@ -33,11 +31,13 @@ function nearest_indices(b::FFTWBasis, x)
     return (mod(i1 - 1, length(b)) + 1, mod(i2 - 1, length(b)) + 1)
 end
 
+# The grid point at the smallest periodic distance. A midpoint goes to the left neighbour, and
+# `mod` maps the image of the first point at `b` back to index 1. The remainder `t - i` keeps
+# every digit of a large `t`, which `t - 1/2` would round away.
 function nearest_index(b::FFTWBasis, x)
-    i1, i2 = nearest_indices(b, x)
-    i = (abs(b.xgrid[i1] - fftmod(x, b.domain)) ≤ abs(b.xgrid[i2] - fftmod(x, b.domain)) ?
-         i1 : i2)
-    return i
+    t = (x - b.domain[begin]) / b.Δx
+    i = floor(Int, t)
+    return mod(i + (t - i > one(t) / 2), length(b)) + 1
 end
 
 """

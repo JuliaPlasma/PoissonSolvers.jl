@@ -12,6 +12,19 @@ the tags. That gap is deliberate, and is named rather than
 reconstructed, because a changelog assembled after the fact loses exactly the reasoning that
 makes it worth keeping. The record proper begins with the section below.
 
+## [Unreleased]
+
+### Fixed
+
+- **A grid solution evaluates at its nearest grid point across the periodic seam.** A solution on
+  an `FFTWBasis` or a `FiniteDifferenceBasis` (`PoissonSolverFFT`, `PoissonSolverMatrixFree`)
+  returned the value of the last grid point for a point whose periodic image lies in the last
+  half cell, where the nearest grid point is the first one, through its image at the right end.
+  That is the last half cell itself and each periodic copy of it, such as the half cell left of
+  the domain. On `FFTWBasis((0.0, 1.0), 4)` with values `[10, 20, 30, 40]`, `s(0.9)` and
+  `s(-0.05)` gave `40` and now give `10`. Points elsewhere evaluate as before, and a point at the
+  midpoint of two grid points still takes the left one. The derivative `s(x, 1)` did not change.
+
 ## [0.9.1] — 2026-12-04
 
 ### Changed
