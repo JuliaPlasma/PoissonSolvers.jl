@@ -44,6 +44,28 @@ end
     end
 end
 
+@testset "the nearest grid point is found across the seam" begin
+    # The reference is the grid point at the smallest periodic distance. A point in the last half
+    # cell, or left of the domain, is nearest to the image of the first grid point at `b`.
+    rng = Xoshiro(20261212)
+    for domain in ((0.0, 1.0), (-2π, 2π)), n in (4, 64)
+
+        a, b = domain
+        L = b - a
+        grid = FFTWBasis(domain, n)
+        fd = FiniteDifferenceBasis(domain, n)
+        xs = grid.xgrid[1:n]
+        for x in a .- L .+ 3L .* rand(rng, 200)
+            i = argmin([abs(mod(x - xi + L / 2, L) - L / 2) for xi in xs])
+            @test nearest_index(grid, x) == i
+            @test nearest_index(fd, x) == i
+        end
+    end
+
+    s = PoissonSolvers.PoissonSolution(FFTWBasis((0.0, 1.0), 4), [10.0, 20.0, 30.0, 40.0])
+    @test s.([0.8, 0.9, 0.99, -0.05, 1.05]) == [40.0, 10.0, 10.0, 10.0, 10.0]
+end
+
 @testset "evaluation and derivative" begin
     basis = FFTWBasis((0.0, 1.0), 64)
     potential = Potential(basis, x -> 4π^2 * sin(2π * x))
