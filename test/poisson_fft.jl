@@ -45,8 +45,8 @@ end
 end
 
 @testset "the nearest grid point is found across the seam" begin
-    # The reference is the grid point at the smallest periodic distance. A point in the last half
-    # cell, or left of the domain, is nearest to the image of the first grid point at `b`.
+    # The reference is the grid point at the smallest periodic distance. A point whose periodic
+    # image lies in the last half cell is nearest to the image of the first grid point at `b`.
     rng = Xoshiro(20261212)
     for domain in ((0.0, 1.0), (-2π, 2π)), n in (4, 64)
 
