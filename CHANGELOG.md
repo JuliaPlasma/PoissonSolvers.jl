@@ -14,6 +14,16 @@ makes it worth keeping. The record proper begins with the section below.
 
 ## [Unreleased]
 
+### Fixed
+
+- **`solve`, `solve!`, `Potential` and `update!` accept any callable right-hand side.** The
+  function path required a `Base.Callable`, a `Function` or a type, so a callable struct such as
+  `struct Wave; k::Float64; end; (w::Wave)(x) = sin(w.k * x)` raised a `MethodError`. It is now
+  sampled or assembled like a function, in 1D and 2D, and gives the same result as the equivalent
+  closure. Discrete right-hand sides go to the same methods as before. An argument that is neither
+  an array the solver takes nor callable, such as a number, still raises a `MethodError`; it now
+  says that the object is not callable rather than that `solve` has no method for it.
+
 ### Changed
 
 - **`HelmholtzSolverSpline` checks `α` and `β` once, in the basis's element type.** A value that

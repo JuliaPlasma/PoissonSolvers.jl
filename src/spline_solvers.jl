@@ -49,9 +49,4 @@ function solve!(result::AbstractVecOrMat, p::SplineSolver{2}, rhs::AbstractVecOr
     return _solve_2d!(result, size(p), p.operator, rhs)
 end
 
-function solve!(coeffs::AbstractMatrix, p::SplineSolver{2},
-        rhs::F) where {F <: Base.Callable}
-    return solve!(coeffs, p, discretise(p, rhs))
-end
-
 solve(p::SplineSolver{2}, rhs::AbstractMatrix) = solve!(similar(rhs), p, rhs)

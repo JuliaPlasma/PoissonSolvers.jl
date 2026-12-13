@@ -35,7 +35,8 @@ function ndofs end
 
 Solve ``-\\Delta \\phi = \\rho`` for the coefficients of ``\\phi``.
 
-`rhs` is either the discrete right-hand side or a function, which each backend reduces to one.
+`rhs` is either the discrete right-hand side or a callable — a function, or a callable struct —
+which each backend reduces to one.
 
 A discrete `rhs` and the `coefficients` of `solve!` have the solver's element type
 `T = eltype(solver)`; any other element type raises an `ArgumentError`. Convert the right-hand
@@ -82,8 +83,11 @@ function checkeltype(result, p::PoissonSolver, rhs)
     return nothing
 end
 
-function solve!(coeffs::AbstractVector, p::PoissonSolver, rhs::F) where {F <: Base.Callable}
+# A right-hand side that no backend takes as an array is a callable: a function, or any other
+# object with a call method, such as a callable struct. The backends' array methods are more
+# specific in every argument, so they take precedence without an ambiguity.
+function solve!(coeffs::AbstractArray, p::PoissonSolver, rhs::F) where {F}
     solve!(coeffs, p, discretise(p, rhs))
 end
 solve(p::PoissonSolver, rhs::AbstractVector) = solve!(similar(rhs), p, rhs)
-solve(p::PoissonSolver, rhs::Base.Callable) = solve(p, discretise(p, rhs))
+solve(p::PoissonSolver, rhs::F) where {F} = solve(p, discretise(p, rhs))
