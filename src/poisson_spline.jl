@@ -1,6 +1,3 @@
-using LinearAlgebra
-using SimpleSplines
-
 @doc raw"""
     PeriodicBasisSpline(domain, order, ncells)
 

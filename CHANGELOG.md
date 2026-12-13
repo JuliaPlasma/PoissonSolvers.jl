@@ -32,6 +32,10 @@ makes it worth keeping. The record proper begins with the section below.
   negative, overflow the element type, or are both zero are refused as before, with the one
   message `HelmholtzSolverSpline requires finite non-negative α and β in T, not both zero`. A
   negative zero is kept as given rather than replaced by `+0`; the solves are the same.
+- **The package imports the names it uses from FFTW, LinearAlgebra and SimpleSplines by name.**
+  No exported name changes. A qualified access such as `PoissonSolvers.Periodic` or
+  `PoissonSolvers.norm`, which reached a name of a dependency that this package never used and
+  never exported, no longer resolves; take the name from its own package.
 
 ## [0.10.0] — 2026-12-13
 

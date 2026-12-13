@@ -1,6 +1,3 @@
-using FFTW
-using LinearAlgebra
-
 """
     FFTWBasis(domain, ngrid)
 
