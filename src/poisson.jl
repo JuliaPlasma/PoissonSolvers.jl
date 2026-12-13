@@ -68,7 +68,7 @@ end
 
 # Each backend's `solve!` calls this as well. A right-hand side of another element type is refused:
 # a wider one would be solved in the solver's precision and returned in its own type as if it were
-# exact, and an integer or a complex one would fail to convert midway.
+# exact, an integer one would fail to convert midway, and so would a complex one on most solvers.
 function checkeltype(p::PoissonSolver, rhs)
     T, S = eltype(p), eltype(rhs)
     S === T || throw(ArgumentError(

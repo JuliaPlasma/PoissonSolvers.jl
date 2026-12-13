@@ -19,16 +19,18 @@ makes it worth keeping. The record proper begins with the section below.
 - **`solve` and `solve!` refuse a right-hand side of another element type** (known issue K8).
   Every solver takes a discrete right-hand side of its own element type `T = eltype(solver)` and
   raises `ArgumentError: the solver has element type T, but the right-hand side has S; convert it
-  to T` for any other element type `S`. Before, the rule depended on the solver:
+  to T` for any other element type `S`. `Potential(basis, rhs)` and `update!` solve through
+  `solve!` and refuse it the same way. Before, the rule depended on the solver:
   - `PoissonSolverFFT` raised a `MethodError` from inside FFTW for every other element type.
   - The other solvers, in 1D and 2D, solved a wider right-hand side, such as `Float64` or
     `BigFloat` on a `Float32` solver, in the solver's precision and returned it in the wider type,
     as if it were accurate to that type. A narrower right-hand side, such as `Float32` on a
     `Float64` solver, was solved and returned in the narrower type.
   - An integer right-hand side raised an `InexactError` midway.
-  - A complex right-hand side raised an `InexactError`, except on the 1D Dirichlet spline solvers
-    and the 1D `HelmholtzSolverSpline` on a non-uniform periodic mesh, which solved it. These are
-    refused now too; solve the real and the imaginary part separately.
+  - A complex right-hand side raised an `InexactError`, except on the 1D Dirichlet spline solvers,
+    which solved it, and the 1D `HelmholtzSolverSpline` on a non-uniform periodic mesh, which
+    solved one of type `Complex{T}`. These are refused now too; solve the real and the imaginary
+    part separately.
 
   Convert the right-hand side first, for example with `T.(rhs)`. A function right-hand side is
   unchanged: its values are converted to `T`.

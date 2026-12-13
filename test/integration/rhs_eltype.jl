@@ -4,7 +4,7 @@ using Test
 
 # Every solver takes a right-hand side of its own element type and refuses any other: a wider one
 # would be solved in the solver's precision and returned in the wider type as if it were exact,
-# and an integer or a complex one would fail to convert midway.
+# an integer one would fail to convert midway, and so would a complex one on most solvers.
 function solvers(T)
     n = 16
     b = BSplineBasis(UniformMesh(n, zero(T) .. one(T)), 3, Periodic())
