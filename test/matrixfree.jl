@@ -1,5 +1,5 @@
 using PoissonSolvers
-using PoissonSolvers: _apply_L!, _apply_Δₓ!, _apply_Δₓ₄!, _apply_Rₓ!, _sum
+using PoissonSolvers: _apply_L!, _apply_Δₓ!, _apply_Δₓ₄!, _sum
 using LinearAlgebra
 using Random
 using Test
@@ -46,13 +46,15 @@ end
         @test all(r -> abs(r - order) < 0.1, rates(errors))
     end
 
-    # `_apply_Lₓ₄!` fuses the fourth-order stencil with the projection, so it applies the same
-    # operator as the solver composes from the separate stencils.
+    # The solver composes `-Δ + R` from the separate stencil and projection. This writes the
+    # fourth-order operator out in one formula, with the mean of `x` as `R x`.
     solver = PoissonSolver(FiniteDifferenceBasis((0.0, 1.0), 64; order = 4))
     x = randn(64)
-    y = similar(x)
-    PoissonSolvers._apply_Lₓ₄!(y, x, solver.basis.Δx)
-    @test y ≈ _apply_L!(similar(x), x, solver)
+    n, h = length(x), solver.basis.Δx
+    reference = [(x[mod1(i + 2, n)] - 16 * x[mod1(i + 1, n)] + 30 * x[i] -
+                  16 * x[mod1(i - 1, n)] + x[mod1(i - 2, n)]) / (12 * h^2) + sum(x) / n
+                 for i in 1:n]
+    @test reference ≈ _apply_L!(similar(x), x, solver)
 end
 
 @testset "refinement sweep" begin
@@ -115,16 +117,13 @@ end
     spline = PoissonSolver(PeriodicBasisSpline((0.0, 1.0), 5, 32))
     ρ = smooth.(gridpoints(b))
 
-    # `1 - R` is exactly what the FFT backend does to the right-hand side, where the factor of
-    # the k = 0 mode is zero.
-    Rρ = similar(ρ)
-    _apply_Rₓ!(Rρ, ρ)
-    @test all(==(sum(ρ) / length(ρ)), Rρ)
+    # `1 - R`, with `R` the projection onto the constants, is exactly what the FFT backend does
+    # to the right-hand side, where the factor of the k = 0 mode is zero.
     deflated = similar(ρ)
     mul!(fft.ρ̂, fft.plan, ρ)
     fft.ρ̂[1] = 0
     mul!(deflated, fft.iplan, fft.ρ̂)
-    @test ρ .- Rρ ≈ deflated rtol=1e-14
+    @test ρ .- sum(ρ) / length(ρ) ≈ deflated rtol=1e-14
 
     # Every backend drops a constant in the source rather than failing on it, and returns the
     # mean-free solution.

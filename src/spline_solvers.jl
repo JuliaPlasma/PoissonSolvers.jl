@@ -39,22 +39,14 @@ function solve!(result::AbstractVector, p::SplineSolver{1}, rhs::AbstractVector)
 end
 
 Base.size(p::SplineSolver{2}) = size(basis(p.quadrature))
-function Base.size(p::SplineSolver{2}, d::Integer)
-    d < 1 && throw(BoundsError(size(p), d))
-    return d <= 2 ? size(p)[d] : 1
-end
+Base.size(p::SplineSolver{2}, d::Integer) = d <= 2 ? size(p)[d] : 1
 
-loadvector(p::SplineSolver{2}, f::F) where {F} = _loadvector_2d(p.quadrature, f)
-discretise(p::SplineSolver{2}, f::F) where {F} = _discretise_2d(p.quadrature, f)
+loadvector(p::SplineSolver{2}, f::F) where {F} = _loadvector_2d(p.quadrature, f, identity)
+discretise(p::SplineSolver{2, DT}, f::F) where {DT, F} = _loadvector_2d(p.quadrature, f, DT)
 
 function solve!(result::AbstractVecOrMat, p::SplineSolver{2}, rhs::AbstractVecOrMat)
     checkeltype(result, p, rhs)
     return _solve_2d!(result, size(p), p.operator, rhs)
-end
-
-function solve!(coeffs::AbstractMatrix, p::SplineSolver{2},
-        rhs::F) where {F <: Base.Callable}
-    return solve!(coeffs, p, discretise(p, rhs))
 end
 
 solve(p::SplineSolver{2}, rhs::AbstractMatrix) = solve!(similar(rhs), p, rhs)

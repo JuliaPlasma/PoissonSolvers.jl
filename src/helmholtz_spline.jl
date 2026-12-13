@@ -1,17 +1,9 @@
 function _validate_helmholtz_params(::Type{DT}, α::Real, β::Real) where {DT}
-    (isfinite(α) && isfinite(β) && α >= 0 && β >= 0) || throw(ArgumentError(
-        "HelmholtzSolverSpline requires finite non-negative α and β; got α = $α, β = $β"))
-    α_dt = DT(α)
-    β_dt = DT(β)
-    (isfinite(α_dt) && isfinite(β_dt) && (α_dt > zero(DT) || β_dt > zero(DT))) ||
-        throw(ArgumentError(
-            "HelmholtzSolverSpline requires finite α and β in $DT not both zero; " *
-            "got α = $α_dt, β = $β_dt"))
-    ((!iszero(α) && iszero(α_dt)) || (!iszero(β) && iszero(β_dt))) &&
-        throw(ArgumentError(
-            "HelmholtzSolverSpline parameter underflowed to zero in $DT; " *
-            "got α = $α, β = $β"))
-    return iszero(α_dt) ? zero(DT) : α_dt, iszero(β_dt) ? zero(DT) : β_dt
+    α_dt, β_dt = DT(α), DT(β)
+    (α >= 0 && β >= 0 && isfinite(α_dt) && isfinite(β_dt) && (α_dt > 0 || β_dt > 0)) ||
+        throw(ArgumentError("HelmholtzSolverSpline requires finite non-negative α and β in " *
+                            "$DT, not both zero; got α = $α, β = $β"))
+    return α_dt, β_dt
 end
 
 # 1D uniform periodic operator, inverted by rfft. The stiffness factor of the constant mode is
@@ -96,10 +88,11 @@ A 1D B-spline Galerkin solver for the screened Poisson / Helmholtz equation
 
 on `basis`, with `α` and `β` converted to `eltype(basis)`.
 
-`α` and `β` must be finite, non-negative, and not both zero. When `α > 0`, the operator is
-strictly positive definite, so every boundary condition (`Periodic()`, `Dirichlet()`, `Free()`,
-`Neumann()`) is accepted without constant-mode deflation. When `α == 0`, the same singularity and
-periodic-deflation rules as [`PoissonSolverSpline`](@ref) apply.
+`α` and `β` must be finite, non-negative, and not both zero in that type; a value that rounds to
+zero there counts as zero. When `α > 0`, the operator is strictly positive definite, so every
+boundary condition (`Periodic()`, `Dirichlet()`, `Free()`, `Neumann()`) is accepted without
+constant-mode deflation. When `α == 0`, the same singularity and periodic-deflation rules as
+[`PoissonSolverSpline`](@ref) apply.
 
 A uniform periodic basis is inverted by `rfft`, with the constant mode's stiffness factor set to
 zero, so a small `α / β > 0` keeps its positive constant mode. Every other basis goes through the
@@ -138,9 +131,10 @@ A 2D tensor-product B-spline Galerkin solver for the screened Poisson / Helmholt
 ``(\alpha \mathbb{M} + \beta \mathbb{K}) \hat{u} = r`` on `basis`, with `α` and `β` converted
 to `DT`.
 
-`α` and `β` must be finite, non-negative, and not both zero. When `α > 0`, every combination of
-boundary conditions is accepted without constant-mode deflation. When `α == 0`, the same
-singularity and periodic-deflation rules as the 2D [`PoissonSolverSpline`](@ref) apply.
+`α` and `β` must be finite, non-negative, and not both zero in `DT`; a value that rounds to zero
+there counts as zero. When `α > 0`, every combination of boundary conditions is accepted without
+constant-mode deflation. When `α == 0`, the same singularity and periodic-deflation rules as the
+2D [`PoissonSolverSpline`](@ref) apply.
 
 When both axes are uniform periodic, the operator is inverted by 2D `rfft`; every other
 combination goes through 1D generalised eigendecomposition along each axis. [`solve!`](@ref)

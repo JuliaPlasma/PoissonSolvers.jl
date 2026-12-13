@@ -675,29 +675,20 @@ end
             end
         end
         if T === Float32
-            # Float64 values that overflow to Inf32 or underflow to 0f0 must be rejected.
-            @test_throws r"^ArgumentError: HelmholtzSolverSpline requires finite α and β in Float32" HelmholtzSolverSpline(
-                b1, 1e40, 1.0)
-            @test_throws r"^ArgumentError: HelmholtzSolverSpline requires finite α and β in Float32" HelmholtzSolverSpline(
-                B2, 1e40, 1.0)
-            @test_throws r"^ArgumentError: HelmholtzSolverSpline parameter underflowed to zero" HelmholtzSolverSpline(
-                b1, 1e-46, 1.0)
-            @test_throws r"^ArgumentError: HelmholtzSolverSpline parameter underflowed to zero" HelmholtzSolverSpline(
-                B2, 1e-46, 1.0)
-            @test_throws r"^ArgumentError: HelmholtzSolverSpline parameter underflowed to zero" HelmholtzSolverSpline(
-                b1, 1.0, 1e-46)
-            @test_throws r"^ArgumentError: HelmholtzSolverSpline parameter underflowed to zero" HelmholtzSolverSpline(
-                B2, 1.0, 1e-46)
-        else
-            tiny = big(10.0)^-400
-            @test_throws r"^ArgumentError: HelmholtzSolverSpline parameter underflowed to zero" HelmholtzSolverSpline(
-                b1, tiny, 1.0)
-            @test_throws r"^ArgumentError: HelmholtzSolverSpline parameter underflowed to zero" HelmholtzSolverSpline(
-                B2, tiny, 1.0)
-            @test_throws r"^ArgumentError: HelmholtzSolverSpline parameter underflowed to zero" HelmholtzSolverSpline(
-                b1, 1.0, tiny)
-            @test_throws r"^ArgumentError: HelmholtzSolverSpline parameter underflowed to zero" HelmholtzSolverSpline(
-                B2, 1.0, tiny)
+            # The check is made in the solver's element type: a Float64 value that overflows to
+            # Inf32 is rejected.
+            for b in (b1, B2)
+                @test_throws r"^ArgumentError: HelmholtzSolverSpline requires finite non-negative α and β in Float32, not both zero; got α = 1\.0e40, β = 1\.0$" HelmholtzSolverSpline(
+                    b, 1e40, 1.0)
+            end
+        end
+        # A negative value is refused even where it rounds to zero in the solver's element type.
+        tiny = T === Float32 ? 1e-46 : big(10.0)^-400
+        for b in (b1, B2)
+            @test_throws r"^ArgumentError: HelmholtzSolverSpline requires finite non-negative" HelmholtzSolverSpline(
+                b, -tiny, 1.0)
+            @test_throws r"^ArgumentError: HelmholtzSolverSpline requires finite non-negative" HelmholtzSolverSpline(
+                b, 1.0, -tiny)
         end
         # Signed negative zero is zero and accepted when the other parameter is positive.
         @test iszero(HelmholtzSolverSpline(b1, -zero(T), one(T)).α)

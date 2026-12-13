@@ -28,7 +28,7 @@
 
 ### K4 · A constant right-hand side near `floatmax` solves to `NaN`, not to zero.
 
-- **location:** `src/poisson_fft.jl:139`
+- **location:** `src/poisson_fft.jl:136`
 - **evidence:** `solve(PoissonSolver(FFTWBasis(T.((0, 1)), 64)), x -> floatmax(T) / 2)` returns a
   vector that is not all finite, in `Float32` and in `Float64`. A constant is in the kernel of the
   periodic operator and the k = 0 factor is zero instead of `1/k²`, so the mean-free solution is

@@ -84,10 +84,10 @@ rhs(p::Potential) = p.rhs
 Re-solve `p` for the right-hand side `rhs`, in place, and return `p`.
 
 `rhs` is either a discrete array (vector in 1D; matrix or flat column-major vector in 2D) or a
-function, as for [`solve!`](@ref). The new coefficients are written into the array the solution
+callable, as for [`solve!`](@ref). The new coefficients are written into the array the solution
 already holds, so the result is visible through `p` without anything being rebuilt.
 
-With an array — the stored [`rhs`](@ref) buffer in particular — nothing is allocated. A function
+With an array — the stored [`rhs`](@ref) buffer in particular — nothing is allocated. A callable
 allocates on every call: it is sampled and assembled into a fresh load array first.
 """
 function update!(p::Potential, rhs = p.rhs)
