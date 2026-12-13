@@ -41,8 +41,8 @@ end
 Base.size(p::SplineSolver{2}) = size(basis(p.quadrature))
 Base.size(p::SplineSolver{2}, d::Integer) = d <= 2 ? size(p)[d] : 1
 
-loadvector(p::SplineSolver{2}, f::F) where {F} = _loadvector_2d(p.quadrature, f)
-discretise(p::SplineSolver{2}, f::F) where {F} = _discretise_2d(p.quadrature, f)
+loadvector(p::SplineSolver{2}, f::F) where {F} = _loadvector_2d(p.quadrature, f, identity)
+discretise(p::SplineSolver{2, DT}, f::F) where {DT, F} = _loadvector_2d(p.quadrature, f, DT)
 
 function solve!(result::AbstractVecOrMat, p::SplineSolver{2}, rhs::AbstractVecOrMat)
     checkeltype(result, p, rhs)

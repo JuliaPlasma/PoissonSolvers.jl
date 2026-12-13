@@ -188,20 +188,15 @@ function _apply_operator_2d!(out::AbstractVecOrMat, op::SplineOperator2DEigen{DT
     return out
 end
 
-function _loadvector_2d(q::TensorProductQuadrature{DT, 2}, f::F) where {DT, F}
-    if applicable(f, zero(DT), zero(DT))
-        samples = quadrature_sample(q, pt -> f(pt[1], pt[2]))
+# The load vector of `f`, each value passed through `cast`: `identity` for `loadvector`, the
+# element type for `discretise`. `f` is called as `f(x, y)` when it has a method for two arguments
+# of the element type, and as `f((x, y))` otherwise. Inference decides `applicable` from the type
+# of `f`, so the compiled method holds one branch only.
+function _loadvector_2d(q::TensorProductQuadrature{DT, 2}, f::F, cast::C) where {DT, F, C}
+    samples = if applicable(f, zero(DT), zero(DT))
+        quadrature_sample(q, pt -> cast(f(pt[1], pt[2])))
     else
-        samples = quadrature_sample(q, f)
-    end
-    return contract(q, samples)
-end
-
-function _discretise_2d(q::TensorProductQuadrature{DT, 2}, f::F) where {DT, F}
-    if applicable(f, zero(DT), zero(DT))
-        samples = quadrature_sample(q, pt -> DT(f(pt[1], pt[2])))
-    else
-        samples = quadrature_sample(q, pt -> DT(f(pt)))
+        quadrature_sample(q, pt -> cast(f(pt)))
     end
     return contract(q, samples)
 end
