@@ -34,6 +34,15 @@ makes it worth keeping. The record proper begins with the section below.
 
   Convert the right-hand side first, for example with `T.(rhs)`. A function right-hand side is
   unchanged: its values are converted to `T`.
+- **`solve!` refuses a result of another element type.** The result array of `solve!` has the
+  solver's element type `T` too; any other raises `ArgumentError: the solver has element type T,
+  but the result has S; allocate it with element type T`, before anything is written into it.
+  Before, `PoissonSolverFFT` raised a `MethodError` for every other result type and an integer
+  result raised an `InexactError`, while the other solvers wrote the solution into the result
+  converted: narrowed into a `Float32` result of a `Float64` solver, and at the solver's precision
+  into a wider or a complex one. `solve` and `update!` are unchanged, because they allocate the
+  result, or use the one the `Potential` holds, in the element type of the right-hand side, which
+  is `T` now.
 
 ## [0.9.2] — 2026-12-13
 

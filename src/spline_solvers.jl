@@ -33,7 +33,7 @@ discretise(p::SplineSolver{1, DT}, f) where {DT} = loadvector(p, x -> DT(f(x)))
 
 function solve!(result::AbstractVector, p::SplineSolver{1}, rhs::AbstractVector)
     checklengths(result, p, rhs)
-    checkeltype(p, rhs)
+    checkeltype(result, p, rhs)
     _apply_operator_1d!(result, p.operator, rhs)
     return result
 end
@@ -48,7 +48,7 @@ loadvector(p::SplineSolver{2}, f::F) where {F} = _loadvector_2d(p.quadrature, f)
 discretise(p::SplineSolver{2}, f::F) where {F} = _discretise_2d(p.quadrature, f)
 
 function solve!(result::AbstractVecOrMat, p::SplineSolver{2}, rhs::AbstractVecOrMat)
-    checkeltype(p, rhs)
+    checkeltype(result, p, rhs)
     return _solve_2d!(result, size(p), p.operator, rhs)
 end
 

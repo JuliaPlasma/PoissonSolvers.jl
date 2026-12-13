@@ -37,9 +37,10 @@ Solve ``-\\Delta \\phi = \\rho`` for the coefficients of ``\\phi``.
 
 `rhs` is either the discrete right-hand side or a function, which each backend reduces to one.
 
-A discrete `rhs` has the solver's element type `T`, `eltype(solver)`; any other element type
-raises an `ArgumentError`. Convert it first, for example with `T.(rhs)`. A function may return
-values of any real type: they are converted to `T`.
+A discrete `rhs` and the `coefficients` of `solve!` have the solver's element type
+`T = eltype(solver)`; any other element type raises an `ArgumentError`. Convert the right-hand
+side first, for example with `T.(rhs)`. A function may return values of any real type: they are
+converted to `T`.
 """
 function solve! end
 
@@ -69,10 +70,13 @@ end
 # Each backend's `solve!` calls this as well. A right-hand side of another element type is refused:
 # a wider one would be solved in the solver's precision and returned in its own type as if it were
 # exact, an integer one would fail to convert midway, and so would a complex one on most solvers.
-function checkeltype(p::PoissonSolver, rhs)
-    T, S = eltype(p), eltype(rhs)
+# The result is held to the same rule, so that the solution is neither narrowed nor widened.
+function checkeltype(result, p::PoissonSolver, rhs)
+    T, S, R = eltype(p), eltype(rhs), eltype(result)
     S === T || throw(ArgumentError(
         "the solver has element type $T, but the right-hand side has $S; convert it to $T"))
+    R === T || throw(ArgumentError(
+        "the solver has element type $T, but the result has $R; allocate it with element type $T"))
     return nothing
 end
 

@@ -138,7 +138,7 @@ Base.length(p::PoissonSolverFFT) = length(p.basis)
 
 function solve!(coeffs::AbstractVector, p::PoissonSolverFFT, rhs::AbstractVector)
     checklengths(coeffs, p, rhs)
-    checkeltype(p, rhs)
+    checkeltype(coeffs, p, rhs)
     mul!(p.ρ̂, p.plan, rhs)
     p.ρ̂ .*= p.k⁻²
     mul!(coeffs, p.iplan, p.ρ̂)

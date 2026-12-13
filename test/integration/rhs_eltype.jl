@@ -50,3 +50,27 @@ end
         end
     end
 end
+
+function result_message(T, S)
+    Regex("^ArgumentError: the solver has element type \\Q$T\\E, but the result has " *
+          "\\Q$S\\E; allocate it with element type \\Q$T\\E\$")
+end
+
+# The result buffer is held to the same rule: a narrower one would receive the solution narrowed,
+# a wider one would receive it at the solver's precision, and an integer one would fail midway.
+@testset "a result of another element type is refused ($T)" for T in (Float64, Float32)
+    W = T == Float64 ? Float32 : Float64
+    for (name, p) in solvers(T)
+        @testset "$name" begin
+            r = rhs(p, T)
+            @test eltype(solve!(similar(r), p, r)) == T
+            for S in (W, BigFloat, Int, Complex{T}, Complex{W})
+                u = similar(r, S)
+                fill!(u, zero(S))
+                @test_throws result_message(T, S) solve!(u, p, r)
+                # The refusal comes before the solve, so the buffer is left as it was.
+                @test all(iszero, u)
+            end
+        end
+    end
+end
