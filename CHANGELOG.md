@@ -12,7 +12,7 @@ the tags. That gap is deliberate, and is named rather than
 reconstructed, because a changelog assembled after the fact loses exactly the reasoning that
 makes it worth keeping. The record proper begins with the section below.
 
-## [Unreleased]
+## [0.10.1] — 2026-12-13
 
 ### New Features
 
@@ -37,7 +37,8 @@ makes it worth keeping. The record proper begins with the section below.
 
 ### Changed
 
-- **`HelmholtzSolverSpline` checks `α` and `β` once, in the basis's element type.** A non-negative
+- **`HelmholtzSolverSpline` checks `α` and `β` in one step**: the sign on the values as given,
+  finiteness and "not both zero" in the basis's element type. A non-negative
   value that rounds to zero in that type now counts as zero instead of being refused: on a
   `Float32` basis, `α = 1e-46` builds the same solver as `α = 0`. Values that are not finite, are
   negative, overflow the element type, or are both zero are refused as before, with the one
