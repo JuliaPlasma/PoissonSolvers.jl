@@ -24,6 +24,18 @@ makes it worth keeping. The record proper begins with the section below.
   the domain. On `FFTWBasis((0.0, 1.0), 4)` with values `[10, 20, 30, 40]`, `s(0.9)` and
   `s(-0.05)` gave `40` and now give `10`. Points elsewhere evaluate as before, and a point at the
   midpoint of two grid points still takes the left one. The derivative `s(x, 1)` did not change.
+- **A `Float32` uniform periodic spline solver builds at a fine resolution** (known issue K2).
+  `PoissonSolverSpline` on a `PeriodicBasisSpline` at `Float32` was refused as "singular beyond
+  the constants" from n = 512 at order 2 and from n = 1024 at order 4, because SimpleSplines'
+  circulant inverse treated an eigenvalue below `n eps(T)` of the largest as zero. SimpleSplines
+  0.6.2 assembles a uniform periodic basis exactly circulant and lowers that cutoff to
+  `2 log₂(2n) eps(T)`, so these solvers build, and so does order 3 at n = 2048. At order 4 and
+  n = 4096 the solver is still refused: the smallest nonconstant eigenvalue is under SimpleSplines'
+  cutoff, so in `Float32` it cannot be told from zero.
+
+### Changed
+
+- **The `SimpleSplines` floor is 0.6.2** (`[compat]` was `"0.4, 0.5, 0.6"`), for the entry above.
 
 ## [0.9.1] — 2026-12-04
 

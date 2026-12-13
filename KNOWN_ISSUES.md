@@ -14,19 +14,6 @@
 - **kind:** defect
 - **found:** 2026-09-14; accepted by the author on 2026-11-03
 
-### K2 · A `Float32` periodic spline is rejected at a fine resolution.
-
-- **location:** —
-- **evidence:** `SimpleSplines`' `_reciprocal_eigenvalues` treats an eigenvalue below
-  `n * eps(T) * maximum(abs, ĉ)` as zero, which is `pinv`'s own relative cutoff, and the smallest
-  nonzero eigenvalue of a periodic stiffness matrix falls under it at a fine resolution. A
-  `PeriodicBasisSpline` at `Float32` builds at n = 256 for orders 2 to 5, and fails with
-  `ArgumentError: the matrix is singular beyond the constants: a second mode of the transform
-  vanishes as well` at n = 512 at order 2 and at n = 1024 at order 4. The `Float32` Dirichlet
-  spline and the `Float32` grid solvers build at n = 256, 512 and 1024. The fix is upstream.
-- **kind:** upstream
-- **found:** 2026-09-14
-
 ### K3 · Revise prints EMFILE errors in the test log.
 
 - **location:** `test/quality/jet.jl`

@@ -106,6 +106,31 @@ end
     end
 end
 
+@testset "a Float32 uniform periodic solver at a fine resolution" begin
+    # These sizes were refused as "singular beyond the constants" before SimpleSplines 0.6.2.
+    # The reference is the bordered system [K w; wᵀ 0][u; λ] = [r; 0] of the solver's own
+    # Float32 matrices, solved in Float64; its own error, κ eps(Float64), is far below the bound.
+    for (order, n) in ((2, 512), (4, 1024))
+        b = PeriodicBasisSpline((0.0f0, 1.0f0), order, n)
+        p = PoissonSolverSpline(b)
+        q = SplineQuadrature(b)
+        M = Float64.(Matrix(mass_matrix(q)))
+        K = Float64.(Matrix(stiffness_matrix(q)))
+        w = M * ones(n)
+
+        ρ(x) = 3 * sin(2.0f0π * x) + cos(6.0f0π * x)
+        r = PoissonSolvers.loadvector(p, ρ)
+        uref = ([K w; transpose(w) 0] \ [Float64.(r); 0])[1:n]
+
+        # As above: the condition of K on the complement of the constants times the rounding.
+        λ = eigvals(Symmetric(K), Symmetric(M))
+        κ = λ[end] / λ[2]
+        u = solve(p, r)
+        @test eltype(u) == Float32
+        @test norm(u - uref, Inf) ≤ 10 * κ * eps(Float32) * norm(uref, Inf)
+    end
+end
+
 @testset "a second domain" begin
     # -φ" = sin on (-2π, 2π), which is the same equation with a different period, and catches a
     # solver that silently assumes the unit interval.
