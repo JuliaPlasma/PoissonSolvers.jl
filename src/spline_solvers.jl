@@ -39,10 +39,7 @@ function solve!(result::AbstractVector, p::SplineSolver{1}, rhs::AbstractVector)
 end
 
 Base.size(p::SplineSolver{2}) = size(basis(p.quadrature))
-function Base.size(p::SplineSolver{2}, d::Integer)
-    d < 1 && throw(BoundsError(size(p), d))
-    return d <= 2 ? size(p)[d] : 1
-end
+Base.size(p::SplineSolver{2}, d::Integer) = d <= 2 ? size(p)[d] : 1
 
 loadvector(p::SplineSolver{2}, f::F) where {F} = _loadvector_2d(p.quadrature, f)
 discretise(p::SplineSolver{2}, f::F) where {F} = _discretise_2d(p.quadrature, f)

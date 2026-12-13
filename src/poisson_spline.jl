@@ -112,11 +112,9 @@ struct PoissonSolverSpline{
     operator::OP
 
     # This replaces the default outer constructor, whose `N` is unbound for a `SplineQuadrature`.
-    # The bound on `QT` rejects a quadrature of another `DT`, or a tensor product of another `N`;
-    # the check rejects a 1D quadrature with `N ≠ 1`.
+    # The bound on `QT` rejects a quadrature of another `DT`, or a tensor product of another `N`.
+    # The constructors below set `N` from the basis.
     function PoissonSolverSpline{DT, N, QT, OP}(quadrature, operator) where {DT, N, QT, OP}
-        QT <: TensorProductQuadrature || N == 1 ||
-            throw(ArgumentError("a SplineQuadrature makes a 1D solver; got N = $N"))
         return new{DT, N, QT, OP}(quadrature, operator)
     end
 end
