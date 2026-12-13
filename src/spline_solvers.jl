@@ -18,6 +18,9 @@ right-hand side is the load vector itself.
 
 It returns a fresh vector, so [`solve!`](@ref) on a function allocates one per call. Build the
 load vector once and solve with that where the allocation matters.
+
+It does not convert the values of `f`: a `Float64`-valued `f` on a `Float32` solver gives a
+`Float64` load vector, which [`solve!`](@ref) refuses. [`discretise`](@ref) converts them first.
 """
 function loadvector(p::SplineSolver{1}, f)
     q = p.quadrature
@@ -30,6 +33,7 @@ discretise(p::SplineSolver{1, DT}, f) where {DT} = loadvector(p, x -> DT(f(x)))
 
 function solve!(result::AbstractVector, p::SplineSolver{1}, rhs::AbstractVector)
     checklengths(result, p, rhs)
+    checkeltype(result, p, rhs)
     _apply_operator_1d!(result, p.operator, rhs)
     return result
 end
@@ -44,6 +48,7 @@ loadvector(p::SplineSolver{2}, f::F) where {F} = _loadvector_2d(p.quadrature, f)
 discretise(p::SplineSolver{2}, f::F) where {F} = _discretise_2d(p.quadrature, f)
 
 function solve!(result::AbstractVecOrMat, p::SplineSolver{2}, rhs::AbstractVecOrMat)
+    checkeltype(result, p, rhs)
     return _solve_2d!(result, size(p), p.operator, rhs)
 end
 

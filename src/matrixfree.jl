@@ -157,6 +157,7 @@ end
 
 function solve!(ϕ::AbstractVector, p::PoissonSolverMatrixFree, ρ::AbstractVector)
     checklengths(ϕ, p, ρ)
+    checkeltype(ϕ, p, ρ)
     r, d, Ld = p.r, p.d, p.Ld
 
     # r = (1 - R) ρ is the residual of the initial guess ϕ = 0.
