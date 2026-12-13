@@ -22,32 +22,6 @@ function _apply_Δₓ₄!(y::AbstractVector, x::AbstractVector, h₁) # 1D Lapla
     end
 end
 
-# L = -Δ + R
-function _apply_Lₓ₄!(y::AbstractVector, x::AbstractVector, h₁) # 4th order, periodic bc
-    nx = length(x)
-    length(x) == length(y) || throw(DimensionMismatch())
-    Σx = sum(x) / nx
-    @inbounds for i in 1:nx
-        i₋ = mod1(i-1, nx)
-        i₊ = mod1(i+1, nx)
-        i₋₋ = mod1(i-2, nx)
-        i₊₊ = mod1(i+2, nx)
-        y[i] = 1 / (12 * h₁^2) * (x[i₊₊] - 16*x[i₊] + 30*x[i] - 16*x[i₋] + x[i₋₋])
-        y[i] += Σx
-    end
-end
-
-### Constant Nullspace Projection
-# if 1 ∈ ker Δ, then -Δϕ = ρ is not well posed but (-Δ + R)ϕ = (1 - R)ρ is.
-function _apply_Rₓ!(y::AbstractVector, x::AbstractVector) # Nullspace projection
-    nx = length(x)
-    length(x) == length(y) || throw(DimensionMismatch())
-    Σx = sum(x) / nx
-    @inbounds for i in 1:nx
-        y[i] = Σx
-    end
-end
-
 """
     FiniteDifferenceBasis(domain, ngrid; order = 2)
 
