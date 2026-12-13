@@ -39,10 +39,10 @@ makes it worth keeping. The record proper begins with the section below.
   but the result has S; allocate it with element type T`, before anything is written into it.
   Before, `PoissonSolverFFT` raised a `MethodError` for every other result type and an integer
   result raised an `InexactError`, while the other solvers wrote the solution into the result
-  converted: narrowed into a `Float32` result of a `Float64` solver, and at the solver's precision
-  into a wider or a complex one. `solve` and `update!` are unchanged, because they allocate the
-  result, or use the one the `Potential` holds, in the element type of the right-hand side, which
-  is `T` now.
+  converted: narrowed into a result of lower precision, such as `Float32` or `ComplexF32` on a
+  `Float64` solver, and at the solver's precision into any other. `solve` and `update!` are
+  unchanged: `solve` allocates the result in the element type of the right-hand side, which is `T`
+  now, and the coefficients of a `Potential`, which `update!` writes into, have element type `T`.
 
 ## [0.9.2] — 2026-12-13
 
