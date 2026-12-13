@@ -14,6 +14,15 @@ makes it worth keeping. The record proper begins with the section below.
 
 ## [Unreleased]
 
+### New Features
+
+- **`rhs` and `update!` are declared `public`.** Both are documented accessors of `Potential`:
+  `rhs(p)` returns its stored right-hand side buffer and `update!(p, rhs)` re-solves it in place.
+  They are not exported, so call them qualified, as `PoissonSolvers.rhs` and
+  `PoissonSolvers.update!`. The declaration makes them part of the supported API:
+  `Base.ispublic` reports them, and a downstream package that calls them no longer reaches into
+  internals.
+
 ### Fixed
 
 - **`solve`, `solve!`, `Potential` and `update!` accept any callable right-hand side.** The

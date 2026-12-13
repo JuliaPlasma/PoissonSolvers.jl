@@ -23,6 +23,7 @@ export solve!, solve
 include("potential.jl")
 
 export Potential
+public rhs, update!
 
 include("poisson_fft.jl")
 
