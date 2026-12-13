@@ -36,6 +36,10 @@ function ndofs end
 Solve ``-\\Delta \\phi = \\rho`` for the coefficients of ``\\phi``.
 
 `rhs` is either the discrete right-hand side or a function, which each backend reduces to one.
+
+A discrete `rhs` has the solver's element type `T`, `eltype(solver)`; any other element type
+raises an `ArgumentError`. Convert it first, for example with `T.(rhs)`. A function may return
+values of any real type: they are converted to `T`.
 """
 function solve! end
 
@@ -59,6 +63,16 @@ function checklengths(result, p::PoissonSolver, rhs)
     length(result) == length(rhs) == length(p) || throw(DimensionMismatch(
         "the solver has $(length(p)) degrees of freedom, but the right-hand side has " *
         "$(length(rhs)) and the result $(length(result))"))
+    return nothing
+end
+
+# Each backend's `solve!` calls this as well. A right-hand side of another element type is refused:
+# a wider one would be solved in the solver's precision and returned in its own type as if it were
+# exact, and an integer or a complex one would fail to convert midway.
+function checkeltype(p::PoissonSolver, rhs)
+    T, S = eltype(p), eltype(rhs)
+    S === T || throw(ArgumentError(
+        "the solver has element type $T, but the right-hand side has $S; convert it to $T"))
     return nothing
 end
 
