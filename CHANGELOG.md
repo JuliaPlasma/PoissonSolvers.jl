@@ -29,14 +29,16 @@ makes it worth keeping. The record proper begins with the section below.
   function path required a `Base.Callable`, a `Function` or a type, so a callable struct such as
   `struct Wave; k::Float64; end; (w::Wave)(x) = sin(w.k * x)` raised a `MethodError`. It is now
   sampled or assembled like a function, in 1D and 2D, and gives the same result as the equivalent
-  closure. Discrete right-hand sides go to the same methods as before. An argument that is neither
-  an array the solver takes nor callable, such as a number, still raises a `MethodError`; it now
-  says that the object is not callable rather than that `solve` has no method for it.
+  closure. Discrete right-hand sides go to the same methods as before. An array the solver does not
+  take, such as a matrix on a 1D solver or a 3D array on a 2D solver, still raises the
+  `MethodError` of the call as written, `no method matching solve(...)` or `solve!(...)`. An
+  argument that is neither an array nor callable, such as a number, still raises a `MethodError`;
+  it now says that the object is not callable rather than that `solve` has no method for it.
 
 ### Changed
 
-- **`HelmholtzSolverSpline` checks `α` and `β` once, in the basis's element type.** A value that
-  rounds to zero in that type, of either sign, now counts as zero instead of being refused: on a
+- **`HelmholtzSolverSpline` checks `α` and `β` once, in the basis's element type.** A non-negative
+  value that rounds to zero in that type now counts as zero instead of being refused: on a
   `Float32` basis, `α = 1e-46` builds the same solver as `α = 0`. Values that are not finite, are
   negative, overflow the element type, or are both zero are refused as before, with the one
   message `HelmholtzSolverSpline requires finite non-negative α and β in T, not both zero`. A

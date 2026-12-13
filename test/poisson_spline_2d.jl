@@ -682,6 +682,14 @@ end
                     b, 1e40, 1.0)
             end
         end
+        # A negative value is refused even where it rounds to zero in the solver's element type.
+        tiny = T === Float32 ? 1e-46 : big(10.0)^-400
+        for b in (b1, B2)
+            @test_throws r"^ArgumentError: HelmholtzSolverSpline requires finite non-negative" HelmholtzSolverSpline(
+                b, -tiny, 1.0)
+            @test_throws r"^ArgumentError: HelmholtzSolverSpline requires finite non-negative" HelmholtzSolverSpline(
+                b, 1.0, -tiny)
+        end
         # Signed negative zero is zero and accepted when the other parameter is positive.
         @test iszero(HelmholtzSolverSpline(b1, -zero(T), one(T)).α)
         @test iszero(HelmholtzSolverSpline(B2, one(T), -zero(T)).β)

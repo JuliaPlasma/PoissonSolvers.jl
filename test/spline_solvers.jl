@@ -54,8 +54,7 @@ using Test
 end
 
 # A solver is built through `S{DT, N, QT, OP}` only: there is no constructor that leaves `N` to
-# be inferred. The bound on `QT` rejects a quadrature of another element type, or a tensor product
-# of another dimension.
+# be inferred. It rejects a quadrature of another element type or of another dimension.
 @testset "the parametric constructors check DT and N against the quadrature" begin
     bx = BSplineBasis(UniformMesh(12, (0.0, 2.0)), 3, Periodic())
     b2 = bx ⊗ bx
@@ -73,5 +72,7 @@ end
         @test_throws bound S{Float32, 1, Q1, O1}(q1, o1, αβ...)
         @test_throws bound S{Float32, 2, Q2, O2}(q2, o2, αβ...)
         @test_throws bound S{Float64, 1, Q2, O2}(q2, o2, αβ...)
+        @test_throws r"^ArgumentError: a SplineQuadrature makes a 1D solver; got N = 2" S{
+            Float64, 2, Q1, O1}(q1, o1, αβ...)
     end
 end

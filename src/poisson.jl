@@ -83,11 +83,16 @@ function checkeltype(result, p::PoissonSolver, rhs)
     return nothing
 end
 
-# A right-hand side that no backend takes as an array is a callable: a function, or any other
-# object with a call method, such as a callable struct. The backends' array methods are more
-# specific in every argument, so they take precedence without an ambiguity.
+# A right-hand side that is not an array is a callable: a function, or any other object with a
+# call method, such as a callable struct. An array that no backend takes raises the `MethodError`
+# of the call as written. The backends' array methods are more specific in every argument, so they
+# take precedence without an ambiguity.
 function solve!(coeffs::AbstractArray, p::PoissonSolver, rhs::F) where {F}
     solve!(coeffs, p, discretise(p, rhs))
 end
+function solve!(coeffs::AbstractArray, p::PoissonSolver, rhs::AbstractArray)
+    throw(MethodError(solve!, (coeffs, p, rhs)))
+end
 solve(p::PoissonSolver, rhs::AbstractVector) = solve!(similar(rhs), p, rhs)
+solve(p::PoissonSolver, rhs::AbstractArray) = throw(MethodError(solve, (p, rhs)))
 solve(p::PoissonSolver, rhs::F) where {F} = solve(p, discretise(p, rhs))

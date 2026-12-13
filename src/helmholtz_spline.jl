@@ -1,7 +1,6 @@
 function _validate_helmholtz_params(::Type{DT}, α::Real, β::Real) where {DT}
     α_dt, β_dt = DT(α), DT(β)
-    (isfinite(α_dt) && isfinite(β_dt) && α_dt >= 0 && β_dt >= 0 &&
-     (α_dt > 0 || β_dt > 0)) ||
+    (α >= 0 && β >= 0 && isfinite(α_dt) && isfinite(β_dt) && (α_dt > 0 || β_dt > 0)) ||
         throw(ArgumentError("HelmholtzSolverSpline requires finite non-negative α and β in " *
                             "$DT, not both zero; got α = $α, β = $β"))
     return α_dt, β_dt
@@ -68,9 +67,12 @@ struct HelmholtzSolverSpline{
     α::DT
     β::DT
 
-    # As for `PoissonSolverSpline`: no default outer constructor.
+    # As for `PoissonSolverSpline`: no default outer constructor, and a 1D quadrature only with
+    # `N = 1`.
     function HelmholtzSolverSpline{DT, N, QT, OP}(
             quadrature, operator, α, β) where {DT, N, QT, OP}
+        QT <: TensorProductQuadrature || N == 1 ||
+            throw(ArgumentError("a SplineQuadrature makes a 1D solver; got N = $N"))
         return new{DT, N, QT, OP}(quadrature, operator, α, β)
     end
 end

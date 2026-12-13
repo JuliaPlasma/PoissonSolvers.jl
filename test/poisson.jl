@@ -38,3 +38,15 @@ end
         @test coefficients(p) == solve(PoissonSolver(b), w)
     end
 end
+
+@testset "an array that no solver takes is not a callable" begin
+    b = BSplineBasis(UniformMesh(16, (0.0, 1.0)), 3, Periodic())
+    p1, p2 = PoissonSolver(b), PoissonSolver(b ⊗ b)
+    @test_throws r"^MethodError: no method matching solve!\(::Matrix\{Float64\}" solve!(
+        zeros(16, 1), p1, zeros(16))
+    @test_throws r"^MethodError: no method matching solve\(::(PoissonSolvers\.)?PoissonSolverSpline\{Float64, 1,.*::Matrix\{Float64\}\)" solve(
+        p1, zeros(16, 16))
+    @test_throws r"^MethodError: no method matching solve\(::(PoissonSolvers\.)?PoissonSolverSpline\{Float64, 2,.*::Array\{Float64, 3\}\)" solve(
+        p2, zeros(16, 16, 1))
+    @test_throws r"^MethodError: objects of type Float64 are not callable" solve(p1, 1.0)
+end
