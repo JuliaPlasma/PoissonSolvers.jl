@@ -107,9 +107,10 @@ end
 end
 
 @testset "a Float32 uniform periodic solver at a fine resolution" begin
-    # These sizes were refused as "singular beyond the constants" before SimpleSplines 0.6.2.
-    # The reference is the bordered system [K w; wᵀ 0][u; λ] = [r; 0] of the solver's own
-    # Float32 matrices, solved in Float64; its own error, κ eps(Float64), is far below the bound.
+    # At these sizes the smallest nonconstant eigenvalue of K lies below n eps(Float32) of the
+    # largest, and above the circulant inverse's cutoff of 2 log₂(2n) eps(Float32). The reference
+    # is the bordered system [K w; wᵀ 0][u; λ] = [r; 0] of the solver's own Float32 matrices,
+    # solved in Float64; its own error, κ eps(Float64), is far below the bound.
     for (order, n) in ((2, 512), (4, 1024))
         b = PeriodicBasisSpline((0.0f0, 1.0f0), order, n)
         p = PoissonSolverSpline(b)

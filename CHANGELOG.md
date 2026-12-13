@@ -29,9 +29,10 @@ makes it worth keeping. The record proper begins with the section below.
   the constants" from n = 512 at order 2 and from n = 1024 at order 4, because SimpleSplines'
   circulant inverse treated an eigenvalue below `n eps(T)` of the largest as zero. SimpleSplines
   0.6.2 assembles a uniform periodic basis exactly circulant and lowers that cutoff to
-  `2 log₂(2n) eps(T)`, so these solvers build, and so does order 3 at n = 2048. At order 4 and
-  n = 4096 the solver is still refused: the smallest nonconstant eigenvalue is under SimpleSplines'
-  cutoff, so in `Float32` it cannot be told from zero.
+  `2 log₂(2n) eps(T)`, so these solvers build, and so do orders 3 to 5 at n = 2048. The solver is
+  still refused at order 2 from n = 2048 and at orders 3 to 5 at n = 4096: there the smallest
+  nonconstant eigenvalue is under SimpleSplines' cutoff, so in `Float32` it cannot be told from
+  zero.
 
 ### Changed
 
