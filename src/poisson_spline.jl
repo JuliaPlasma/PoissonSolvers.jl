@@ -82,9 +82,9 @@ end
 
 Return whether [`PoissonSolverSpline`](@ref)`(basis)` accepts `basis`, that is, whether
 ``-\\Delta \\phi = \\rho`` determines the solution on it once a periodic constant mode is deflated.
-It is the condition the constructor checks: `PoissonSolverSpline(basis)` raises an
-`ArgumentError` exactly when `issolvable(basis)` is `false`. It applies equally to
-[`HelmholtzSolverSpline`](@ref) with `α == 0`; with `α > 0` that solver accepts every basis.
+It is the condition the constructor checks: `PoissonSolverSpline(basis)` raises its
+singular-stiffness `ArgumentError` exactly when `issolvable(basis)` is `false`. It applies equally
+to [`HelmholtzSolverSpline`](@ref) with `α == 0`; with `α > 0` that solver accepts every basis.
 
 The kernel of the stiffness matrix holds the constants the basis represents, which is what
 `polynomial_reproduction(basis) ≥ 0` reports. A periodic basis is accepted, since the solver
