@@ -229,6 +229,7 @@ end
 end
 
 @testset "issolvable on 1D bases" begin
+    @test Base.ispublic(PoissonSolvers, :issolvable)
     # A periodic basis is accepted because its constant mode is deflated; a Dirichlet basis
     # represents no constant; a clamped and a Neumann basis represent the constants.
     mesh = UniformMesh(32, (0.0, 1.0))

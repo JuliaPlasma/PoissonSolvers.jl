@@ -98,9 +98,9 @@ end
 
 issolvable(::PeriodicBSplineBasis) = true
 
-# Saying why here is what makes the reason reach the caller: the factorisation further down
-# rejects the same singular matrix, but reports it against the mass matrix and the quadrature
-# order, neither of which is what went wrong.
+# The error names the singular stiffness matrix as the cause: the factorisation further down
+# rejects the same matrix, but reports it against the mass matrix and the quadrature order,
+# neither of which is what went wrong.
 function checkbasis(b::AbstractBSplineBasis)
     issolvable(b) || throw(ArgumentError(
         "the stiffness matrix of this basis is singular: the basis represents the constants, " *
@@ -158,8 +158,8 @@ tasks must not call [`solve!`](@ref) on one of them, even with distinct result v
 Dirichlet factorisation carries no scratch and does not share this. Give each task its own solver
 rather than depending on which one it has.
 
-The basis must be periodic or Dirichlet-recombined. Any other basis represents the constants,
-which leaves the stiffness matrix singular; the constructor rejects it.
+The constructor rejects a basis for which [`issolvable`](@ref) is `false`: such a basis represents
+the constants without being periodic, which leaves the stiffness matrix singular.
 """
 function PoissonSolverSpline(b::AbstractBSplineBasis{DT}) where {DT}
     checkbasis(b)

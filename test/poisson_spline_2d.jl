@@ -374,7 +374,6 @@ end
 end
 
 @testset "issolvable on 2D bases ($T)" for T in (Float64, Float32)
-    @test Base.ispublic(PoissonSolvers, :issolvable)
     m1 = UniformMesh(8, (zero(T), one(T)))
     m2 = UniformMesh(10, (zero(T), one(T)))
 
