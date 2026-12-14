@@ -373,6 +373,35 @@ end
     end
 end
 
+@testset "issolvable on 2D bases ($T)" for T in (Float64, Float32)
+    @test Base.ispublic(PoissonSolvers, :issolvable)
+    m1 = UniformMesh(8, (zero(T), one(T)))
+    m2 = UniformMesh(10, (zero(T), one(T)))
+
+    # Expected values from the mathematics, not from the predicate: the 2D stiffness kernel is
+    # the product of the axes' constants, deflated only when both axes are periodic.
+    combos = (
+        (Periodic(), Periodic(), true),
+        (Dirichlet(), Dirichlet(), true),
+        (Dirichlet(), Free(), true),
+        (Neumann(), Dirichlet(), true),
+        (Periodic(), Dirichlet(), true),
+        (Free(), Free(), false),
+        (Neumann(), Neumann(), false),
+        (Periodic(), Free(), false),
+        (Neumann(), Periodic(), false)
+    )
+    for (bc1, bc2, accepted) in combos
+        B = BSplineBasis(m1, 2, bc1) ⊗ BSplineBasis(m2, 2, bc2)
+        @test PoissonSolvers.issolvable(B) === accepted
+        if accepted
+            @test PoissonSolverSpline(B) isa PoissonSolverSpline{T, 2}
+        else
+            @test_throws r"^ArgumentError: the 2D stiffness matrix of this basis is singular" PoissonSolverSpline(B)
+        end
+    end
+end
+
 @testset "2D Poisson rejected inputs ($T)" for T in (Float64, Float32)
     m1 = UniformMesh(8, (zero(T), one(T)))
     m2 = UniformMesh(10, (zero(T), one(T)))

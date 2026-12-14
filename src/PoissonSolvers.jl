@@ -34,6 +34,7 @@ include("poisson_spline.jl")
 
 export PeriodicBasisSpline, DirichletBasisSpline
 export PoissonSolverSpline
+public issolvable
 
 include("poisson_spline_2d.jl")
 include("helmholtz_spline.jl")

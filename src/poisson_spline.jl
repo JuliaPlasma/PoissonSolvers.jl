@@ -76,21 +76,38 @@ function _apply_operator_1d!(out::AbstractVector, d::MassWeightedDeflation{DT},
     return out
 end
 
-# The kernel of the stiffness matrix holds exactly the constants the basis represents, which is
-# what `polynomial_reproduction ≥ 0` reports. The periodic basis is the one such case treated
-# here, by the deflation above; a clamped basis and a Neumann recombination are singular with no
-# treatment. Saying so here is what makes the reason reach the caller: the factorisation further
-# down rejects the same matrix, but reports it against the mass matrix and the quadrature order,
-# neither of which is what went wrong.
+"""
+    issolvable(basis::AbstractBSplineBasis)
+    issolvable(basis::TensorProductBasis{DT, 2})
+
+Return whether [`PoissonSolverSpline`](@ref)`(basis)` accepts `basis`, that is, whether
+``-\\Delta \\phi = \\rho`` determines the solution on it once a periodic constant mode is deflated.
+It is the condition the constructor checks: `PoissonSolverSpline(basis)` raises an
+`ArgumentError` exactly when `issolvable(basis)` is `false`. It applies equally to
+[`HelmholtzSolverSpline`](@ref) with `α == 0`; with `α > 0` that solver accepts every basis.
+
+The kernel of the stiffness matrix holds the constants the basis represents, which is what
+`polynomial_reproduction(basis) ≥ 0` reports. A periodic basis is accepted, since the solver
+deflates its constant mode. In 1D any other basis that represents the constants, such as a clamped
+basis or a Neumann recombination, is not. In 2D a tensor product is accepted when both axes are
+periodic, or when at least one axis does not represent the constants, such as a Dirichlet axis.
+"""
+function issolvable(b::AbstractBSplineBasis)
+    return polynomial_reproduction(b) < 0
+end
+
+issolvable(::PeriodicBSplineBasis) = true
+
+# Saying why here is what makes the reason reach the caller: the factorisation further down
+# rejects the same singular matrix, but reports it against the mass matrix and the quadrature
+# order, neither of which is what went wrong.
 function checkbasis(b::AbstractBSplineBasis)
-    polynomial_reproduction(b) ≥ 0 && throw(ArgumentError(
+    issolvable(b) || throw(ArgumentError(
         "the stiffness matrix of this basis is singular: the basis represents the constants, " *
         "which -φ'' = ρ leaves undetermined. Use PeriodicBasisSpline for a periodic problem, " *
         "or DirichletBasisSpline for one with homogeneous Dirichlet boundaries."))
     return nothing
 end
-
-checkbasis(::PeriodicBSplineBasis) = nothing
 
 @doc raw"""
     PoissonSolverSpline{DT, N, QT, OP}

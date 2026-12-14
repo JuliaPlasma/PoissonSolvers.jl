@@ -228,6 +228,23 @@ end
     @test_throws ArgumentError PoissonSolverSpline(BSplineBasis(mesh, 4, Neumann()))
 end
 
+@testset "issolvable on 1D bases" begin
+    # A periodic basis is accepted because its constant mode is deflated; a Dirichlet basis
+    # represents no constant; a clamped and a Neumann basis represent the constants.
+    mesh = UniformMesh(32, (0.0, 1.0))
+    for (b, accepted) in ((PeriodicBasisSpline((0.0, 1.0), 4, 32), true),
+        (BSplineBasis(mesh, 4, Dirichlet()), true),
+        (BSplineBasis(mesh, 4), false),
+        (BSplineBasis(mesh, 4, Neumann()), false))
+        @test PoissonSolvers.issolvable(b) === accepted
+        if accepted
+            @test PoissonSolverSpline(b) isa PoissonSolverSpline{Float64, 1}
+        else
+            @test_throws r"^ArgumentError: the stiffness matrix of this basis is singular" PoissonSolverSpline(b)
+        end
+    end
+end
+
 @testset "the stiffness matrix reaches the operator unmodified" begin
     # The singularity is deflated in the solve, so the assembly is what the operator is handed
     # and what it keeps. The alternative cure — a shift by the rank-one mean projector 𝟙𝟙ᵀ/n —
