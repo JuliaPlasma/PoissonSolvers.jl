@@ -4,17 +4,17 @@ _is_uniform_periodic(::AbstractBSplineBasis) = false
 # Return whether the constant mode `(1, 1)` must be deflated for a pure stiffness problem
 # (`α == 0`), and reject singular non-periodic combinations where both 1D bases represent constants.
 function _checkbasis2d(b::TensorProductBasis{DT, 2}) where {DT}
+    issolvable(b) || throw(ArgumentError(
+        "the 2D stiffness matrix of this basis is singular: both axes represent the " *
+        "constants without both being periodic, which -Δφ = ρ leaves undetermined. " *
+        "Use periodic bases on both axes, or a Dirichlet boundary condition on at least one axis."))
+    return all(bi -> bi isa PeriodicBSplineBasis, bases(b))
+end
+
+function issolvable(b::TensorProductBasis{DT, 2}) where {DT}
     b1, b2 = bases(b)
-    if b1 isa PeriodicBSplineBasis && b2 isa PeriodicBSplineBasis
-        return true
-    end
-    if polynomial_reproduction(b1) >= 0 && polynomial_reproduction(b2) >= 0
-        throw(ArgumentError(
-            "the 2D stiffness matrix of this basis is singular: both axes represent the " *
-            "constants without both being periodic, which -Δφ = ρ leaves undetermined. " *
-            "Use periodic bases on both axes, or a Dirichlet boundary condition on at least one axis."))
-    end
-    return false
+    b1 isa PeriodicBSplineBasis && b2 isa PeriodicBSplineBasis && return true
+    return polynomial_reproduction(b1) < 0 || polynomial_reproduction(b2) < 0
 end
 
 @noinline function _throw_matrix_size_mismatch(got, expected, name)

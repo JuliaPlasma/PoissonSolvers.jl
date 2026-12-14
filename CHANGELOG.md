@@ -12,6 +12,21 @@ the tags. That gap is deliberate, and is named rather than
 reconstructed, because a changelog assembled after the fact loses exactly the reasoning that
 makes it worth keeping. The record proper begins with the section below.
 
+## [Unreleased]
+
+### New Features
+
+- **`issolvable(basis)` reports whether `PoissonSolverSpline(basis)` accepts a basis.** It
+  takes a 1D B-spline basis or a 2D `TensorProductBasis`, and it is `false` exactly when the
+  constructor raises its singular-stiffness `ArgumentError`: a basis that represents the
+  constants without being periodic in 1D, and in 2D a product whose axes both represent the
+  constants without both being periodic, such as `Free() ⊗ Free()` or `Periodic() ⊗ Free()`. A
+  caller that picks another route for such a basis can now ask first, instead of catching the
+  `ArgumentError`, which another failure of the constructor would also raise. The constructors
+  of `PoissonSolverSpline` and of `HelmholtzSolverSpline` with `α == 0` check the same
+  predicate, so the condition is stated once. It is declared `public`, not exported: call it as
+  `PoissonSolvers.issolvable`.
+
 ## [0.10.1] — 2026-12-13
 
 ### New Features
