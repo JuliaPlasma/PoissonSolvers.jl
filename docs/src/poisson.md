@@ -140,10 +140,11 @@ p((0.5, 0.5), (1, 0))    # evaluates ∂x ϕ(0.5, 0.5)
 
 [`HelmholtzSolverSpline`](@ref) solves ``(\alpha \mathbb{M} + \beta \mathbb{K}) \hat{u} = r`` on
 1D `AbstractBSplineBasis` and 2D `TensorProductBasis{T, 2}` bases for finite non-negative `α` and
-`β` not both zero. When `α > 0`, the operator is strictly positive definite and accepts all
-boundary conditions (`Periodic()`, `Dirichlet()`, `Free()`, and `Neumann()`) without constant-mode
-deflation; when `α == 0`, the same singularity and periodic-deflation rules as
-[`PoissonSolverSpline`](@ref) apply.
+`β` not both zero. When `β > 0`, the stiffness term needs an ``H^1``-conforming basis, so a basis
+with degree 0 on any axis is rejected; with `β == 0` it is accepted. When `α > 0`, the operator is
+strictly positive definite and accepts all boundary conditions (`Periodic()`, `Dirichlet()`,
+`Free()`, and `Neumann()`) without constant-mode deflation; when `α == 0`, the same singularity
+and periodic-deflation rules as [`PoissonSolverSpline`](@ref) apply.
 
 ```@example 1
 h = HelmholtzSolverSpline(PeriodicBasisSpline(domain, 5, 32), 1.0, 0.04)

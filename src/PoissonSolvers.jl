@@ -5,9 +5,9 @@ using LinearAlgebra: LinearAlgebra, Symmetric, dot, eigen, mul!
 using SimpleSplines: SimpleSplines, AbstractBSplineBasis, BSplineBasis, Dirichlet,
                      MassOperator, PeriodicBSplineBasis, Spline, SplineQuadrature,
                      TensorProductBasis, TensorProductQuadrature, UniformMesh, bases,
-                     basis_values, contract, mass_matrix, mass_operator, mass_solve!, mesh,
-                     nbasis, polynomial_reproduction, quadrature_nodes, quadrature_sample,
-                     quadrature_weights, quadratures, stiffness_matrix
+                     basis_values, contract, degree, mass_matrix, mass_operator,
+                     mass_solve!, mesh, nbasis, polynomial_reproduction, quadrature_nodes,
+                     quadrature_sample, quadrature_weights, quadratures, stiffness_matrix
 
 # Extended on this package's own solution and solver types, so that a caller who has `using
 # PoissonSolvers` can reach a solution the same way they would reach a `SimpleSplines.Spline`.
