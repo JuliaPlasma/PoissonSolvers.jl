@@ -400,12 +400,21 @@ end
         end
     end
 
+    # Degree 1 on both axes is the lowest degree accepted.
+    for bc in (Periodic(), Dirichlet())
+        B = BSplineBasis(m1, 1, bc) ⊗ BSplineBasis(m2, 1, bc)
+        @test PoissonSolvers.issolvable(B) === true
+        @test PoissonSolverSpline(B) isa PoissonSolverSpline{T, 2}
+    end
+
     # Degree 0 on either axis is not H¹-conforming, so it is rejected, also beside an axis of
-    # degree 2 that would make the product solvable. Helmholtz with α == 0 checks the same
-    # condition.
+    # degree 2 that would make the product solvable. A product that also has a singular
+    # stiffness matrix, `Free() ⊗ Free()`, gets the degree-0 error. Helmholtz with α == 0 checks
+    # the same condition.
     for (p1, bc1, p2, bc2) in ((0, Periodic(), 0, Periodic()),
         (0, Periodic(), 2, Dirichlet()),
-        (2, Dirichlet(), 0, Dirichlet()))
+        (2, Dirichlet(), 0, Dirichlet()),
+        (0, Free(), 2, Free()))
         B = BSplineBasis(m1, p1, bc1) ⊗ BSplineBasis(m2, p2, bc2)
         @test PoissonSolvers.issolvable(B) === false
         @test_throws r"^ArgumentError: a basis of degree 0 \(order 1\) is not H¹-conforming" PoissonSolverSpline(B)

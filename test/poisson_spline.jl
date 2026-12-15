@@ -246,13 +246,23 @@ end
     end
 
     # A basis of degree 0 (order 1) is not H¹-conforming, so the stiffness form has nothing to
-    # act on; it is rejected whether or not it represents the constants. Helmholtz with α == 0
-    # checks the same condition.
-    for b in (PeriodicBasisSpline((0.0, 1.0), 1, 16), DirichletBasisSpline((0.0, 1.0), 1, 16))
-        @test PoissonSolvers.issolvable(b) === false
-        @test_throws r"^ArgumentError: a basis of degree 0 \(order 1\) is not H¹-conforming" PoissonSolverSpline(b)
-        @test_throws r"^ArgumentError: a basis of degree 0 \(order 1\) is not H¹-conforming" HelmholtzSolverSpline(
-            b, 0.0, 1.0)
+    # act on; it is rejected whether or not it represents the constants, and a clamped basis,
+    # which fails both conditions, gets the degree-0 error. Degree 1 (order 2) is accepted.
+    # Helmholtz with α == 0 checks the same condition.
+    for T in (Float64, Float32)
+        for b in (PeriodicBasisSpline((zero(T), one(T)), 2, 16),
+            DirichletBasisSpline((zero(T), one(T)), 2, 16))
+            @test PoissonSolvers.issolvable(b) === true
+            @test PoissonSolverSpline(b) isa PoissonSolverSpline{T, 1}
+        end
+        for b in (PeriodicBasisSpline((zero(T), one(T)), 1, 16),
+            DirichletBasisSpline((zero(T), one(T)), 1, 16),
+            BSplineBasis(UniformMesh(16, (zero(T), one(T))), 0))
+            @test PoissonSolvers.issolvable(b) === false
+            @test_throws r"^ArgumentError: a basis of degree 0 \(order 1\) is not H¹-conforming" PoissonSolverSpline(b)
+            @test_throws r"^ArgumentError: a basis of degree 0 \(order 1\) is not H¹-conforming" HelmholtzSolverSpline(
+                b, zero(T), one(T))
+        end
     end
 end
 

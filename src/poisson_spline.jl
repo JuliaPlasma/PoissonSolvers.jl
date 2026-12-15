@@ -85,9 +85,9 @@ methods for other bases.
 
 `issolvable(basis)` is `true` when the basis is ``H^1``-conforming and ``-\\Delta \\phi = \\rho``
 determines the solution on it once a periodic constant mode is deflated. It is the condition the
-constructor checks: `PoissonSolverSpline(basis)` raises an `ArgumentError` exactly when
-`issolvable(basis)` is `false`. It applies equally to [`HelmholtzSolverSpline`](@ref) with
-`α == 0`; with `α > 0` that solver does not check it.
+constructor checks: `PoissonSolverSpline(basis)` raises its degree-0 or its singular-stiffness
+`ArgumentError` exactly when `issolvable(basis)` is `false`. It applies equally to
+[`HelmholtzSolverSpline`](@ref) with `α == 0`; with `α > 0` that solver does not check it.
 
 The stiffness form needs an ``H^1``-conforming basis, so every axis must have degree ``p ≥ 1``
 (`order ≥ 2`). A basis of degree 0 is rejected, in 2D also when only one axis has degree 0.
@@ -100,10 +100,14 @@ such bases is accepted when both axes are periodic, or when at least one axis do
 the constants, such as a Dirichlet axis.
 """
 function issolvable(b::AbstractBSplineBasis)
-    return degree(b) ≥ 1 && polynomial_reproduction(b) < 0
+    return _isconforming(b) && polynomial_reproduction(b) < 0
 end
 
-issolvable(b::PeriodicBSplineBasis) = degree(b) ≥ 1
+issolvable(b::PeriodicBSplineBasis) = _isconforming(b)
+
+# Whether every axis of `b` has degree ≥ 1, that is, whether `b` is H¹-conforming. `degree` of a
+# tensor-product basis is the tuple of its axes' degrees.
+_isconforming(b) = all(≥(1), degree(b))
 
 @noinline function _throw_degree_zero()
     throw(ArgumentError(
@@ -115,12 +119,12 @@ end
 # matrix, but reports it against the mass matrix and the quadrature order, neither of which is
 # what went wrong.
 function checkbasis(b::AbstractBSplineBasis)
-    issolvable(b) && return nothing
-    degree(b) ≥ 1 || _throw_degree_zero()
-    throw(ArgumentError(
+    _isconforming(b) || _throw_degree_zero()
+    issolvable(b) || throw(ArgumentError(
         "the stiffness matrix of this basis is singular: the basis represents the constants, " *
         "which -φ'' = ρ leaves undetermined. Use PeriodicBasisSpline for a periodic problem, " *
         "or DirichletBasisSpline for one with homogeneous Dirichlet boundaries."))
+    return nothing
 end
 
 @doc raw"""

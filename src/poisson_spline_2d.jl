@@ -5,20 +5,17 @@ _is_uniform_periodic(::AbstractBSplineBasis) = false
 # (`α == 0`), and reject an axis of degree 0 and singular non-periodic combinations where both 1D
 # bases represent constants.
 function _checkbasis2d(b::TensorProductBasis{DT, 2}) where {DT}
-    if !issolvable(b)
-        all(bi -> degree(bi) ≥ 1, bases(b)) || _throw_degree_zero()
-        throw(ArgumentError(
-            "the 2D stiffness matrix of this basis is singular: both axes represent the " *
-            "constants without both being periodic, which -Δφ = ρ leaves undetermined. " *
-            "Use periodic bases on both axes, or a Dirichlet boundary condition on at least " *
-            "one axis."))
-    end
+    _isconforming(b) || _throw_degree_zero()
+    issolvable(b) || throw(ArgumentError(
+        "the 2D stiffness matrix of this basis is singular: both axes represent the " *
+        "constants without both being periodic, which -Δφ = ρ leaves undetermined. " *
+        "Use periodic bases on both axes, or a Dirichlet boundary condition on at least one axis."))
     return all(bi -> bi isa PeriodicBSplineBasis, bases(b))
 end
 
 function issolvable(b::TensorProductBasis{DT, 2}) where {DT}
+    _isconforming(b) || return false
     b1, b2 = bases(b)
-    degree(b1) ≥ 1 && degree(b2) ≥ 1 || return false
     b1 isa PeriodicBSplineBasis && b2 isa PeriodicBSplineBasis && return true
     return polynomial_reproduction(b1) < 0 || polynomial_reproduction(b2) < 0
 end

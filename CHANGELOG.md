@@ -16,21 +16,34 @@ makes it worth keeping. The record proper begins with the section below.
 
 ### Fixed
 
-- **`issolvable(basis)` is `false` for a basis of degree 0.** The 0.10.2 description of what the
-  solver accepts left out degree 0: `issolvable` returned `true` for a degree-0 basis
-  (`order = 1`), but the solver does not accept it. `PeriodicBasisSpline((0.0, 1.0), 1, 16)`
-  gave `true` and then the constructor raised "the matrix is singular beyond the constants";
-  `DirichletBasisSpline((0.0, 1.0), 1, 16)` gave `true` and then "the mass matrix is not
-  positive definite"; a 2D degree-0 `Periodic() ⊗ Periodic()` gave `true`, the constructor
-  built, and the solve returned `NaN`. The condition is now that the basis has degree ≥ 1 on
-  every axis, in addition to the singular-stiffness condition of 0.10.2, because the stiffness
-  form needs an H¹-conforming basis. A 2D basis with degree 0 on only one axis is refused too.
-  `PoissonSolverSpline` (1D and 2D) and `HelmholtzSolverSpline` with `α == 0` use `issolvable`
-  as their condition, so they now refuse degree 0 with an `ArgumentError` beginning "a basis of
-  degree 0 (order 1) is not H¹-conforming". `HelmholtzSolverSpline` with `α > 0` does not
-  check `issolvable` and is unchanged. The docstring of `issolvable` now says in its first line
-  that it covers B-spline bases only, with no methods for `FFTWBasis` or
-  `FiniteDifferenceBasis`.
+- **A B-spline basis of degree 0 is refused: `issolvable(basis)` is `false` and the solvers
+  raise.** The stiffness form of `-Δφ = ρ` needs an H¹-conforming basis, so `issolvable` now
+  requires degree ≥ 1 (`order ≥ 2`) on every axis, in addition to the singular-stiffness
+  condition of 0.10.2. `PoissonSolverSpline` (1D and 2D) and `HelmholtzSolverSpline` with
+  `α == 0` use `issolvable` as their condition, so they raise an `ArgumentError` beginning "a
+  basis of degree 0 (order 1) is not H¹-conforming". That error comes before the
+  singular-stiffness one: a clamped degree-0 basis (`Free()`, `BSplineBasis(mesh, 0)`), which
+  0.10.2 already refused with "the stiffness matrix of this basis is singular", now gets the
+  degree-0 message, as does any basis that fails both. `HelmholtzSolverSpline` with `α > 0`
+  does not check `issolvable` and is unchanged. The first line of the `issolvable` docstring
+  now says it covers B-spline bases only.
+
+  On 0.10.2 a periodic or Dirichlet degree-0 basis gave `issolvable == true`, and what followed
+  depended on the basis:
+  - `PoissonSolverSpline` on `PeriodicBasisSpline((0.0, 1.0), 1, 16)` raised "the matrix is
+    singular beyond the constants", and on `DirichletBasisSpline((0.0, 1.0), 1, 16)` "the mass
+    matrix is not positive definite".
+  - `HelmholtzSolverSpline` with `α == 0` on `PeriodicBasisSpline((0.0, 1.0), 1, 16)` built,
+    and its solve returned `NaN`.
+  - `PoissonSolverSpline` on a 2D `Periodic() ⊗ Periodic()` basis of degree 0 on both axes
+    built, and its solve returned `NaN`.
+  - **A 2D basis with degree 0 on only one axis built and returned a finite but wrong
+    solution, with no error.** For `Periodic()` degree 0 `⊗ Dirichlet()` degree 2 and
+    u = sin(2πx) sin(πy), the maximum error is 3.96 at n = 16 and 3.99 at n = 32, so it does
+    not converge; `Dirichlet()` degree 2 `⊗ Dirichlet()` degree 0 also solved, with maximum
+    error 0.27 at n = 16. Any result of `PoissonSolverSpline`, or of `HelmholtzSolverSpline`
+    with `α == 0`, computed on 0.10.2 with a basis of degree 0 on one axis is wrong and should
+    be recomputed; those constructors now raise.
 
 ## [0.10.2] — 2026-12-15
 
