@@ -141,10 +141,11 @@ end
 A 1D B-spline Galerkin solver for ``-\phi'' = \rho`` on `basis`.
 
 The stiffness matrix is factorised once, through the representation `SimpleSplines` chooses for
-the basis: an FFT for a periodic uniform basis, a banded Cholesky for a Dirichlet one. Both make
-[`solve!`](@ref) allocation-free when it is given a coefficient vector. A periodic basis on a
-non-uniform mesh goes through a sparse Cholesky factorisation, whose solve allocates. Given a
-function, [`solve!`](@ref) allocates the load vector it samples first — see [`loadvector`](@ref).
+the basis: an FFT for a periodic uniform basis in `Float32` or `Float64`, a banded Cholesky for a
+Dirichlet one. Both make [`solve!`](@ref) allocation-free when it is given a coefficient vector.
+A periodic basis on a non-uniform mesh goes through a sparse Cholesky factorisation, whose solve
+allocates. Given a function, [`solve!`](@ref) allocates the load vector it samples first — see
+[`loadvector`](@ref).
 
 A periodic stiffness matrix is singular, since ``-\phi'' = \rho`` determines the solution only up
 to a constant. The solver deflates that constant with the mass: it removes the mean of ``\rho``
