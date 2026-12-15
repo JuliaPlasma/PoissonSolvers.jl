@@ -2,7 +2,9 @@
 #
 # Run in a fresh process:
 #
-#     julia --startup-file=no --project=. scripts/verify_kernel_projection.jl
+#     julia --startup-file=no --project=test scripts/verify_kernel_projection.jl
+#
+# The test environment holds FFTA, PoissonSolvers and SimpleSplines.
 #
 # Constants lie in the kernel of the periodic stiffness matrix, so `-φ'' = ρ` fixes φ only up to
 # one. Two cures give the same answer. The rank-one shift by the mean projector, `S + 𝟙𝟙ᵀ/N`,
@@ -22,7 +24,7 @@
 #      of order one it also costs two orders of condition number. The deflation has no scale to
 #      get wrong.
 
-using FFTW
+using FFTA: rfft
 using LinearAlgebra
 using PoissonSolvers
 using Printf

@@ -12,6 +12,38 @@ the tags. That gap is deliberate, and is named rather than
 reconstructed, because a changelog assembled after the fact loses exactly the reasoning that
 makes it worth keeping. The record proper begins with the section below.
 
+## [Unreleased]
+
+### Breaking Changes
+
+- **`PoissonSolverFFT` holds a SimpleSplines `SpectralOperator`, and its type parameters and
+  fields change.** The type is `PoissonSolverFFT{DT, BT, OT}`, with `OT <: SpectralOperator{DT,
+  1}`, in place of `PoissonSolverFFT{DT, BT, PT, IT}`; the fields `plan`, `iplan` and `ρ̂` give
+  way to one field `operator`, and `basis` and `k⁻²` stay. A method or a test that names four
+  type parameters, or reads `plan`, `iplan` or `ρ̂`, must change; `solver isa PoissonSolverFFT`
+  and `PoissonSolverFFT{DT}` still match. `solve!` checks its arguments as before and computes
+  the same mean-free solution, with zero allocations on a vector of grid values.
+
+### Changed
+
+- **FFTW is no longer a dependency.** The FFT solver and the uniform periodic 1D Helmholtz and 2D
+  spline solvers apply SimpleSplines' `SpectralOperator`, which plans the transforms, in place
+  of three copies of that operator in this package. Each solver still builds its own symbol: the
+  stiffness factor of the constant mode stays exactly zero, so a small `α / β` keeps its positive
+  constant mode, and the `m = 0` factor of the FFT solver stays zero. The symbols of the spline
+  solvers are the cosine sums of the first column of the circulant mass and stiffness matrices,
+  in place of their FFT, so their last bits can differ. The SimpleSplines floor rises to 0.7.0,
+  the release that makes `SpectralOperator` public.
+- **A 1D `PoissonSolverSpline` or `HelmholtzSolverSpline` on a uniform periodic basis in
+  `Float16` or `BigFloat` builds and solves in that type.** It takes the factorisation path that
+  SimpleSplines 0.7.0 chooses for the type. Before, `PoissonSolverSpline` raised an error inside
+  SimpleSplines 0.6's circulant mass operator, and `HelmholtzSolverSpline` planned an FFTW
+  transform, which FFTW has for `Float32` and `Float64` only. A 2D solver of these types takes the
+  generalised eigendecomposition, which fails in `BigFloat` and computes in `Float32` for
+  `Float16`: known issue K11.
+- **`scripts/verify_kernel_projection.jl` takes `rfft` from FFTA** and runs with
+  `--project=test`, the environment that holds FFTA.
+
 ## [0.10.2] — 2026-12-15
 
 ### New Features
