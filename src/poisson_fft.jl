@@ -83,48 +83,31 @@ PoissonSolution(b::FFTWBasis, coeffs::AbstractVector) = FFTWSolution(b, coeffs)
 
 A spectral solver for ``-\\phi'' = \\rho`` on a periodic uniform grid.
 
-The transforms and the inverse Laplacian symbol are built once, so [`solve!`](@ref) allocates
-nothing when it is given a vector of grid values. Given a function, it allocates the vector of
-samples it takes first.
+The transforms and the inverse Laplacian symbol are built once, into a SimpleSplines
+`SpectralOperator`, so [`solve!`](@ref) allocates nothing when it is given a vector of grid
+values. Given a function, it allocates the vector of samples it takes first.
 
-The transform scratch is a field of the solver, which is what makes that possible. A solver is
+The transform scratch is a field of that operator, which is what makes that possible. A solver is
 therefore not reentrant: two tasks must not call [`solve!`](@ref) on one solver, even with
 distinct result vectors. Give each task its own solver.
 """
-struct PoissonSolverFFT{DT, BT <: FFTWBasis{DT}, PT, IT} <: PoissonSolver{DT}
+struct PoissonSolverFFT{DT, BT <: FFTWBasis{DT}, OT <: SpectralOperator{DT, 1}} <:
+       PoissonSolver{DT}
     basis::BT
-    plan::PT
-    iplan::IT
+    operator::OT
     k⁻²::Vector{DT}
-    ρ̂::Vector{Complex{DT}}
 
     function PoissonSolverFFT(b::FFTWBasis{DT}) where {DT}
         n = length(b)
-        ρ̂ = Vector{Complex{DT}}(undef, n ÷ 2 + 1)
-
-        # UNALIGNED, so that the plans accept any strided argument — a view into a larger array
-        # in particular, whose alignment an aligned plan rejects at run time. ESTIMATE has to be
-        # given alongside it: UNALIGNED alone replaces the flags rather than adding to them, and
-        # FFTW's default rigor then measures, which overwrites the array being planned for.
-        #
-        # The forward plan is FFTW's method, called by `invoke`. Another package that defines
-        # `plan_rfft(::AbstractArray{<:Real}, ::RegionTypes)`, as FFTA does from 0.3.2, makes the
-        # plain call ambiguous whenever both are loaded. The inverse comes from the plan itself,
-        # through FFTW's `plan_inv`, so it never reaches the generic `plan_brfft` that the same
-        # package makes ambiguous; it keeps the flags and adds PRESERVE_INPUT, as FFTW's own
-        # `plan_irfft` does.
-        flags = FFTW.ESTIMATE | FFTW.UNALIGNED
-        plan = invoke(plan_rfft, Tuple{StridedArray{DT}, Any}, Vector{DT}(undef, n), (1,);
-            flags)
-        iplan = inv(plan)
 
         # -φ'' = ρ is k² φ̂ = ρ̂ with k = 2πm/L. The m = 0 mode is the constant, which the
         # equation does not determine at all; a zero factor there picks the mean-free solution
         # rather than dividing by zero and overwriting the result afterwards.
         L = b.domain[end] - b.domain[begin]
-        k⁻² = DT[m == 0 ? zero(DT) : inv((2π * m / L)^2) for m in 0:(length(ρ̂) - 1)]
+        k⁻² = DT[m == 0 ? zero(DT) : inv((2π * m / L)^2) for m in 0:(n ÷ 2)]
+        operator = SpectralOperator(k⁻², (n,))
 
-        new{DT, typeof(b), typeof(plan), typeof(iplan)}(b, plan, iplan, k⁻², ρ̂)
+        new{DT, typeof(b), typeof(operator)}(b, operator, k⁻²)
     end
 end
 
@@ -136,8 +119,6 @@ Base.length(p::PoissonSolverFFT) = length(p.basis)
 function solve!(coeffs::AbstractVector, p::PoissonSolverFFT, rhs::AbstractVector)
     checklengths(coeffs, p, rhs)
     checkeltype(coeffs, p, rhs)
-    mul!(p.ρ̂, p.plan, rhs)
-    p.ρ̂ .*= p.k⁻²
-    mul!(coeffs, p.iplan, p.ρ̂)
+    mul!(coeffs, p.operator, rhs)
     return coeffs
 end

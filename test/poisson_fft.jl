@@ -26,6 +26,12 @@ Random.seed!(1234)
 
         # The constant mode is not determined by the equation, and this solver drops it.
         @test sum(φ) / length(φ) ≈ 0 atol=1e-12
+
+        # A source with a nonzero mean: the constant has the factor zero, so it leaves the
+        # solution unchanged and mean-free.
+        φ₁ = solve(solver, x -> 1 + f(x))
+        @test φ₁ ≈ φ
+        @test sum(φ₁) / length(φ₁) ≈ 0 atol=1e-12
     end
 end
 
