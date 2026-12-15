@@ -399,6 +399,19 @@ end
             @test_throws r"^ArgumentError: the 2D stiffness matrix of this basis is singular" PoissonSolverSpline(B)
         end
     end
+
+    # Degree 0 on either axis is not H¹-conforming, so it is rejected, also beside an axis of
+    # degree 2 that would make the product solvable. Helmholtz with α == 0 checks the same
+    # condition.
+    for (p1, bc1, p2, bc2) in ((0, Periodic(), 0, Periodic()),
+        (0, Periodic(), 2, Dirichlet()),
+        (2, Dirichlet(), 0, Dirichlet()))
+        B = BSplineBasis(m1, p1, bc1) ⊗ BSplineBasis(m2, p2, bc2)
+        @test PoissonSolvers.issolvable(B) === false
+        @test_throws r"^ArgumentError: a basis of degree 0 \(order 1\) is not H¹-conforming" PoissonSolverSpline(B)
+        @test_throws r"^ArgumentError: a basis of degree 0 \(order 1\) is not H¹-conforming" HelmholtzSolverSpline(
+            B, zero(T), one(T))
+    end
 end
 
 @testset "2D Poisson rejected inputs ($T)" for T in (Float64, Float32)

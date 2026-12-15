@@ -80,33 +80,47 @@ end
     issolvable(basis::AbstractBSplineBasis)
     issolvable(basis::TensorProductBasis{DT, 2})
 
-Return whether [`PoissonSolverSpline`](@ref)`(basis)` accepts `basis`, that is, whether
-``-\\Delta \\phi = \\rho`` determines the solution on it once a periodic constant mode is deflated.
-It is the condition the constructor checks: `PoissonSolverSpline(basis)` raises its
-singular-stiffness `ArgumentError` exactly when `issolvable(basis)` is `false`. It applies equally
-to [`HelmholtzSolverSpline`](@ref) with `α == 0`; with `α > 0` that solver accepts every basis.
+Return whether the B-spline basis `basis` is accepted by [`PoissonSolverSpline`](@ref); it has no
+methods for other bases.
 
-The kernel of the stiffness matrix holds the constants the basis represents, which is what
-`polynomial_reproduction(basis) ≥ 0` reports. A periodic basis is accepted, since the solver
-deflates its constant mode. In 1D any other basis that represents the constants, such as a clamped
-basis or a Neumann recombination, is not. In 2D a tensor product is accepted when both axes are
-periodic, or when at least one axis does not represent the constants, such as a Dirichlet axis.
+`issolvable(basis)` is `true` when the basis is ``H^1``-conforming and ``-\\Delta \\phi = \\rho``
+determines the solution on it once a periodic constant mode is deflated. It is the condition the
+constructor checks: `PoissonSolverSpline(basis)` raises an `ArgumentError` exactly when
+`issolvable(basis)` is `false`. It applies equally to [`HelmholtzSolverSpline`](@ref) with
+`α == 0`; with `α > 0` that solver does not check it.
+
+The stiffness form needs an ``H^1``-conforming basis, so every axis must have degree ``p ≥ 1``
+(`order ≥ 2`). A basis of degree 0 is rejected, in 2D also when only one axis has degree 0.
+
+On a basis of degree ``p ≥ 1``, the kernel of the stiffness matrix holds the constants the basis
+represents, which is what `polynomial_reproduction(basis) ≥ 0` reports. Such a periodic basis is
+accepted, since the solver deflates its constant mode. In 1D any other basis that represents the
+constants, such as a clamped basis or a Neumann recombination, is not. In 2D a tensor product of
+such bases is accepted when both axes are periodic, or when at least one axis does not represent
+the constants, such as a Dirichlet axis.
 """
 function issolvable(b::AbstractBSplineBasis)
-    return polynomial_reproduction(b) < 0
+    return degree(b) ≥ 1 && polynomial_reproduction(b) < 0
 end
 
-issolvable(::PeriodicBSplineBasis) = true
+issolvable(b::PeriodicBSplineBasis) = degree(b) ≥ 1
 
-# The error names the singular stiffness matrix as the cause: the factorisation further down
-# rejects the same matrix, but reports it against the mass matrix and the quadrature order,
-# neither of which is what went wrong.
+@noinline function _throw_degree_zero()
+    throw(ArgumentError(
+        "a basis of degree 0 (order 1) is not H¹-conforming, which the stiffness form of " *
+        "-Δφ = ρ needs. Use degree p ≥ 1 (order ≥ 2) on every axis."))
+end
+
+# The error names the cause: the factorisation further down rejects a singular stiffness
+# matrix, but reports it against the mass matrix and the quadrature order, neither of which is
+# what went wrong.
 function checkbasis(b::AbstractBSplineBasis)
-    issolvable(b) || throw(ArgumentError(
+    issolvable(b) && return nothing
+    degree(b) ≥ 1 || _throw_degree_zero()
+    throw(ArgumentError(
         "the stiffness matrix of this basis is singular: the basis represents the constants, " *
         "which -φ'' = ρ leaves undetermined. Use PeriodicBasisSpline for a periodic problem, " *
         "or DirichletBasisSpline for one with homogeneous Dirichlet boundaries."))
-    return nothing
 end
 
 @doc raw"""
@@ -158,8 +172,9 @@ tasks must not call [`solve!`](@ref) on one of them, even with distinct result v
 Dirichlet factorisation carries no scratch and does not share this. Give each task its own solver
 rather than depending on which one it has.
 
-The constructor rejects a basis for which [`issolvable`](@ref) is `false`: such a basis represents
-the constants without being periodic, which leaves the stiffness matrix singular.
+The constructor rejects a basis for which [`issolvable`](@ref) is `false`: a basis of degree 0,
+which is not ``H^1``-conforming, or a basis that represents the constants without being periodic,
+which leaves the stiffness matrix singular.
 """
 function PoissonSolverSpline(b::AbstractBSplineBasis{DT}) where {DT}
     checkbasis(b)

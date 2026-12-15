@@ -12,6 +12,26 @@ the tags. That gap is deliberate, and is named rather than
 reconstructed, because a changelog assembled after the fact loses exactly the reasoning that
 makes it worth keeping. The record proper begins with the section below.
 
+## [Unreleased]
+
+### Fixed
+
+- **`issolvable(basis)` is `false` for a basis of degree 0.** The 0.10.2 description of what the
+  solver accepts left out degree 0: `issolvable` returned `true` for a degree-0 basis
+  (`order = 1`), but the solver does not accept it. `PeriodicBasisSpline((0.0, 1.0), 1, 16)`
+  gave `true` and then the constructor raised "the matrix is singular beyond the constants";
+  `DirichletBasisSpline((0.0, 1.0), 1, 16)` gave `true` and then "the mass matrix is not
+  positive definite"; a 2D degree-0 `Periodic() ⊗ Periodic()` gave `true`, the constructor
+  built, and the solve returned `NaN`. The condition is now that the basis has degree ≥ 1 on
+  every axis, in addition to the singular-stiffness condition of 0.10.2, because the stiffness
+  form needs an H¹-conforming basis. A 2D basis with degree 0 on only one axis is refused too.
+  `PoissonSolverSpline` (1D and 2D) and `HelmholtzSolverSpline` with `α == 0` use `issolvable`
+  as their condition, so they now refuse degree 0 with an `ArgumentError` beginning "a basis of
+  degree 0 (order 1) is not H¹-conforming". `HelmholtzSolverSpline` with `α > 0` does not
+  check `issolvable` and is unchanged. The docstring of `issolvable` now says in its first line
+  that it covers B-spline bases only, with no methods for `FFTWBasis` or
+  `FiniteDifferenceBasis`.
+
 ## [0.10.2] — 2026-12-15
 
 ### New Features

@@ -244,6 +244,16 @@ end
             @test_throws r"^ArgumentError: the stiffness matrix of this basis is singular" PoissonSolverSpline(b)
         end
     end
+
+    # A basis of degree 0 (order 1) is not H¹-conforming, so the stiffness form has nothing to
+    # act on; it is rejected whether or not it represents the constants. Helmholtz with α == 0
+    # checks the same condition.
+    for b in (PeriodicBasisSpline((0.0, 1.0), 1, 16), DirichletBasisSpline((0.0, 1.0), 1, 16))
+        @test PoissonSolvers.issolvable(b) === false
+        @test_throws r"^ArgumentError: a basis of degree 0 \(order 1\) is not H¹-conforming" PoissonSolverSpline(b)
+        @test_throws r"^ArgumentError: a basis of degree 0 \(order 1\) is not H¹-conforming" HelmholtzSolverSpline(
+            b, 0.0, 1.0)
+    end
 end
 
 @testset "the stiffness matrix reaches the operator unmodified" begin
