@@ -751,6 +751,19 @@ end
         @test_throws r"^ArgumentError: the 2D stiffness matrix of this basis is singular:" HelmholtzSolverSpline(
             bf ⊗ bf, 0.0, 1.0)
 
+        # The stiffness term needs an H¹-conforming basis, so with β > 0 a basis of degree 0 is
+        # rejected also when α > 0. With β == 0 the solver is the L² projection and accepts it.
+        m8 = UniformMesh(8, (zero(T), one(T)))
+        m10 = UniformMesh(10, (zero(T), one(T)))
+        for (b, N) in ((BSplineBasis(m8, 0, Periodic()), 1),
+            (BSplineBasis(m8, 0, Dirichlet()), 1),
+            (BSplineBasis(m8, 0, Periodic()) ⊗ BSplineBasis(m10, 2, Dirichlet()), 2),
+            (BSplineBasis(m10, 2, Dirichlet()) ⊗ BSplineBasis(m8, 0, Dirichlet()), 2))
+            @test_throws r"^ArgumentError: a basis of degree 0 \(order 1\) is not H¹-conforming" HelmholtzSolverSpline(
+                b, one(T), one(T))
+            @test HelmholtzSolverSpline(b, one(T), zero(T)) isa HelmholtzSolverSpline{T, N}
+        end
+
         # DimensionMismatch on 1D and 2D Helmholtz solve!.
         h1 = HelmholtzSolverSpline(b1, 1.0, 0.04)
         @test_throws r"^DimensionMismatch: the solver has .* degrees of freedom" solve!(

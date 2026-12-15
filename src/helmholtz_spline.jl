@@ -89,10 +89,12 @@ A 1D B-spline Galerkin solver for the screened Poisson / Helmholtz equation
 on `basis`, with `α` and `β` converted to `eltype(basis)`.
 
 `α` and `β` must be finite, non-negative, and not both zero in that type; a value that rounds to
-zero there counts as zero. When `α > 0`, the operator is strictly positive definite, so every
-boundary condition (`Periodic()`, `Dirichlet()`, `Free()`, `Neumann()`) is accepted without
-constant-mode deflation. When `α == 0`, the same singularity and periodic-deflation rules as
-[`PoissonSolverSpline`](@ref) apply.
+zero there counts as zero. When `β > 0`, the stiffness term needs an ``H^1``-conforming basis, so a
+basis of degree 0 (order 1) is rejected with an `ArgumentError`; with `β == 0` the solver is the
+``L^2`` projection scaled by `1 / α` and accepts it. When `α > 0`, the operator is strictly
+positive definite, so every boundary condition (`Periodic()`, `Dirichlet()`, `Free()`,
+`Neumann()`) is accepted without constant-mode deflation. When `α == 0`, the same singularity and
+periodic-deflation rules as [`PoissonSolverSpline`](@ref) apply.
 
 A uniform periodic basis is inverted by `rfft`, with the constant mode's stiffness factor set to
 zero, so a small `α / β > 0` keeps its positive constant mode. Every other basis goes through the
@@ -102,6 +104,7 @@ scratch buffers, it is not reentrant across tasks: give each task its own solver
 """
 function HelmholtzSolverSpline(b::AbstractBSplineBasis{DT}, α::Real, β::Real) where {DT}
     α_dt, β_dt = _validate_helmholtz_params(DT, α, β)
+    iszero(β_dt) || _isconforming(b) || _throw_degree_zero()
     if iszero(α_dt)
         checkbasis(b)
         kernel = kernelmode(b)
@@ -132,9 +135,11 @@ A 2D tensor-product B-spline Galerkin solver for the screened Poisson / Helmholt
 to `DT`.
 
 `α` and `β` must be finite, non-negative, and not both zero in `DT`; a value that rounds to zero
-there counts as zero. When `α > 0`, every combination of boundary conditions is accepted without
-constant-mode deflation. When `α == 0`, the same singularity and periodic-deflation rules as the
-2D [`PoissonSolverSpline`](@ref) apply.
+there counts as zero. When `β > 0`, a basis with degree 0 on either axis is rejected with an
+`ArgumentError`, since it is not ``H^1``-conforming; with `β == 0` it is accepted. When `α > 0`,
+every combination of boundary conditions is accepted without constant-mode deflation. When
+`α == 0`, the same singularity and periodic-deflation rules as the 2D
+[`PoissonSolverSpline`](@ref) apply.
 
 When both axes are uniform periodic, the operator is inverted by 2D `rfft`; every other
 combination goes through 1D generalised eigendecomposition along each axis. [`solve!`](@ref)
@@ -146,6 +151,7 @@ otherwise.
 """
 function HelmholtzSolverSpline(b::TensorProductBasis{DT, 2}, α::Real, β::Real) where {DT}
     α_dt, β_dt = _validate_helmholtz_params(DT, α, β)
+    iszero(β_dt) || _isconforming(b) || _throw_degree_zero()
     deflate = iszero(α_dt) ? _checkbasis2d(b) : false
     q = TensorProductQuadrature(b)
     op = _build_spline_operator_2d(q, α_dt, β_dt, deflate)

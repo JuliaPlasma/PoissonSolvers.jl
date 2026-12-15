@@ -111,8 +111,8 @@ _isconforming(b) = all(≥(1), degree(b))
 
 @noinline function _throw_degree_zero()
     throw(ArgumentError(
-        "a basis of degree 0 (order 1) is not H¹-conforming, which the stiffness form of " *
-        "-Δφ = ρ needs. Use degree p ≥ 1 (order ≥ 2) on every axis."))
+        "a basis of degree 0 (order 1) is not H¹-conforming, which the stiffness form " *
+        "needs. Use degree p ≥ 1 (order ≥ 2) on every axis."))
 end
 
 # The error names the cause: the factorisation further down rejects a singular stiffness

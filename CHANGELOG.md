@@ -17,16 +17,20 @@ makes it worth keeping. The record proper begins with the section below.
 ### Fixed
 
 - **A B-spline basis of degree 0 is refused: `issolvable(basis)` is `false` and the solvers
-  raise.** The stiffness form of `-Δφ = ρ` needs an H¹-conforming basis, so `issolvable` now
-  requires degree ≥ 1 (`order ≥ 2`) on every axis, in addition to the singular-stiffness
-  condition of 0.10.2. `PoissonSolverSpline` (1D and 2D) and `HelmholtzSolverSpline` with
-  `α == 0` use `issolvable` as their condition, so they raise an `ArgumentError` beginning "a
-  basis of degree 0 (order 1) is not H¹-conforming". That error comes before the
-  singular-stiffness one: a clamped degree-0 basis (`Free()`, `BSplineBasis(mesh, 0)`), which
+  raise.** The stiffness form of `-Δφ = ρ`, and the stiffness term β K of the Helmholtz
+  operator, need an H¹-conforming basis, so `issolvable` now requires degree ≥ 1 (`order ≥ 2`)
+  on every axis, in addition to the singular-stiffness condition of 0.10.2.
+  `PoissonSolverSpline` (1D and 2D) and `HelmholtzSolverSpline` with `α == 0` use `issolvable`
+  as their condition, so they raise an `ArgumentError` beginning "a basis of degree 0 (order 1)
+  is not H¹-conforming". That error comes before the singular-stiffness one: a clamped degree-0 basis (`Free()`, `BSplineBasis(mesh, 0)`), which
   0.10.2 already refused with "the stiffness matrix of this basis is singular", now gets the
-  degree-0 message, as does any basis that fails both. `HelmholtzSolverSpline` with `α > 0`
-  does not check `issolvable` and is unchanged. The first line of the `issolvable` docstring
-  now says it covers B-spline bases only.
+  degree-0 message, as does any basis that fails both. `HelmholtzSolverSpline` (1D and 2D)
+  refuses a basis of degree 0 on any axis whenever `β > 0`, including `α > 0`, with the same
+  `ArgumentError`; with `β == 0`, the L² projection scaled by 1/α, a degree-0 basis is still
+  accepted. The guard runs before the α branch, so it also fires first for `α == 0`.
+  `issolvable` itself is unchanged by this: `HelmholtzSolverSpline` with `α > 0` still does not
+  call it and checks only the degree. The first line of the `issolvable` docstring now says it
+  covers B-spline bases only.
 
   On 0.10.2 a periodic or Dirichlet degree-0 basis gave `issolvable == true`, and what followed
   depended on the basis:
@@ -37,13 +41,18 @@ makes it worth keeping. The record proper begins with the section below.
     and its solve returned `NaN`.
   - `PoissonSolverSpline` on a 2D `Periodic() ⊗ Periodic()` basis of degree 0 on both axes
     built, and its solve returned `NaN`.
+  - `HelmholtzSolverSpline` with `α = β = 1` on a periodic degree-0 basis built and returned
+    f/α, because the stiffness term vanishes. For u = sin(2πx) and f = (1 + 4π²) sin(2πx), the
+    maximum error is 38.8 at n = 16 and 39.4 at n = 64, about 4π², with no convergence; degree 1
+    gives 0.0185 and 0.00118 at the same n. Every degree-0 case also built with `α = β = 1` in
+    2D, `Periodic()` degree 0 `⊗ Dirichlet()` degree 2 among them.
   - **A 2D basis with degree 0 on only one axis built and returned a finite but wrong
     solution, with no error.** For `Periodic()` degree 0 `⊗ Dirichlet()` degree 2 and
     u = sin(2πx) sin(πy), the maximum error is 3.96 at n = 16 and 3.99 at n = 32, so it does
     not converge; `Dirichlet()` degree 2 `⊗ Dirichlet()` degree 0 also solved, with maximum
     error 0.27 at n = 16. Any result of `PoissonSolverSpline`, or of `HelmholtzSolverSpline`
-    with `α == 0`, computed on 0.10.2 with a basis of degree 0 on one axis is wrong and should
-    be recomputed; those constructors now raise.
+    with `β > 0`, computed on 0.10.2 with a basis of degree 0 on any axis is wrong and should
+    be recomputed; those constructors now raise. Results with `β == 0` are unaffected.
 
 ## [0.10.2] — 2026-12-15
 
