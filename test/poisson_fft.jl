@@ -138,6 +138,20 @@ allocations(f::F, a::A, b::B, c::C) where {F, A, B, C} = (f(a, b, c); @allocated
     @test allocations(x -> similar(ρ), 0.3) > 0
 end
 
+@testset "a solve into contiguous views allocates nothing, $T" for T in (Float64, Float32)
+    solver = PoissonSolverFFT(FFTWBasis(T.((0.0, 1.0)), 64))
+    n = length(solver)
+    ρ = view(T.(randn(n + 2)), 2:(n + 1))
+    φ = view(zeros(T, n + 2), 2:(n + 1))
+    @test @inferred(solve!(φ, solver, ρ)) === φ
+    @test isapprox(φ, solve(solver, copy(ρ)); rtol = 8 * eps(T))
+
+    # Skipped where a run instruments coverage.
+    if Base.JLOptions().code_coverage == 0
+        @test allocations(solve!, φ, solver, ρ) == 0
+    end
+end
+
 @testset "the derivative is inferred and allocates nothing, $T" for T in (Float64, Float32)
     basis = FFTWBasis(T.((0.0, 1.0)), 64)
     ds = derivative(Potential(basis, rand(T, length(basis))).potential, 1)

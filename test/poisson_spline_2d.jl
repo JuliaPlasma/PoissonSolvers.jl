@@ -933,6 +933,9 @@ end
             n1, n2 = size(B)
             S_in = view(randn(T, 2n1, n2), 1:2:(2n1), :)
             S_out = view(zeros(T, 2n1, n2), 1:2:(2n1), :)
+            # Column blocks: contiguous views, strided like a matrix of `size(B)`.
+            C_in = view(randn(T, n1, n2 + 2), :, 2:(n2 + 1))
+            C_out = view(zeros(T, n1, n2 + 2), :, 2:(n2 + 1))
 
             @test @inferred(solve!(U_mat, solver, R_mat)) isa Matrix{T}
             @test @inferred(solve!(U_vec, solver, R_vec)) isa Vector{T}
@@ -940,8 +943,11 @@ end
             @test @inferred(solve!(U_mat, solver, U_mat)) === U_mat
             @test @inferred(solve!(S_out, solver, S_in)) === S_out
             @test isapprox(S_out, solve(solver, copy(S_in)); rtol = 8 * eps(T))
+            @test @inferred(solve!(C_out, solver, C_in)) === C_out
+            @test isapprox(C_out, solve(solver, copy(C_in)); rtol = 8 * eps(T))
 
             if measured()
+                @test allocations(solve!, C_out, solver, C_in) == 0
                 @test allocations(solve!, U_mat, solver, R_mat) == 0
                 @test allocations(solve!, U_vec, solver, R_vec) == 0
                 @test allocations(solve!, v_out, solver, v_in) == 0
@@ -972,11 +978,18 @@ end
     for b in (BSplineBasis(m, 3, Periodic()), BSplineBasis(m, 3, Dirichlet()),
         BSplineBasis(m, 3, Free()), BSplineBasis(m, 3, Neumann()))
         h = HelmholtzSolverSpline(b, T(1.0), T(0.04))
-        r = randn(T, length(h))
+        n = length(h)
+        r = randn(T, n)
         u = similar(r)
+        # Contiguous views into longer vectors.
+        r_view = view(randn(T, n + 2), 2:(n + 1))
+        u_view = view(zeros(T, n + 2), 2:(n + 1))
         @test @inferred(solve!(u, h, r)) isa Vector{T}
+        @test @inferred(solve!(u_view, h, r_view)) === u_view
+        @test isapprox(u_view, solve(h, copy(r_view)); rtol = 8 * eps(T))
         if measured()
             @test allocations(solve!, u, h, r) == 0
+            @test allocations(solve!, u_view, h, r_view) == 0
         end
         @test allocations((u, s, r) -> similar(r), u, h, r) > 0
     end

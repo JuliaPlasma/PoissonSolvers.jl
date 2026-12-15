@@ -38,19 +38,6 @@
 - **kind:** found late
 - **found:** 2026-10-11; reproduced on base commit `6146203` as well as this branch.
 
-### K5 · A periodic spline solver does not build beside FFTA 0.3.2.
-
-- **location:** —
-- **evidence:** `PeriodicBasisSpline` builds its mass operator through SimpleSplines'
-  `CirculantMass`, which calls `plan_rfft(c; flags)`. FFTA 0.3.2 adds a `plan_rfft` method that is
-  ambiguous with FFTW 1.10's, so with FFTA loaded, as CairoMakie loads it, the build raises
-  `MethodError: … plan_rfft … is ambiguous` with SimpleSplines 0.3.4. The FFT solver has the same
-  call and builds beside FFTA; `test/integration/ffta.jl` checks that and runs last in `core`, so
-  that the spline tests do not run beside FFTA. The fix is upstream, in JuliaDEC/SimpleSplines.jl
-  PR #43.
-- **kind:** upstream
-- **found:** 2026-11-02
-
 ### K6 · Unscaled Galerkin operators overflow or underflow at extreme parameter or domain scales.
 
 - **location:** `src/poisson_spline_2d.jl` `λ = α * m1hat[i] * m2hat[j] +`
