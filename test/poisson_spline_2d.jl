@@ -744,6 +744,37 @@ end
     end
 end
 
+# FFTW transforms only Float32 and Float64, so a uniform periodic basis of another element type
+# takes the factorisation path. The backward error is evaluated with 512-bit BigFloat
+# arithmetic, twice the default precision of BigFloat; the bound is that of the 1D Helmholtz
+# testsets above, in the solver's own `eps(T)`.
+@testset "1D uniform periodic spline solvers in $T take the factorisation path" for T in (
+    Float16, BigFloat)
+    n = 16
+    b = PeriodicBSplineBasis(UniformMesh(n, (zero(T), one(T))), 3)
+    q = SplineQuadrature(b)
+    r = T.(sin.(2π .* (1:n) ./ n))
+    tol = 100 * eps(T)
+    for (name, solver, α, β) in (("Poisson", PoissonSolverSpline(b), 0, 1),
+        ("Helmholtz", HelmholtzSolverSpline(b, 1, 1), 1, 1))
+        @testset "$name" begin
+            u = solve(solver, r)
+            @test eltype(u) === T
+            setprecision(BigFloat, 512) do
+                M = BigFloat.(Matrix(mass_matrix(q)))
+                K = BigFloat.(Matrix(stiffness_matrix(q)))
+                rhs_w = BigFloat.(r)
+                if iszero(α)
+                    # The periodic deflation removes the load of the mean density.
+                    w = M * ones(BigFloat, n)
+                    rhs_w = rhs_w .- (sum(rhs_w) / sum(w)) .* w
+                end
+                @test backward_error(α * M + β * K, rhs_w, BigFloat.(u)) < tol
+            end
+        end
+    end
+end
+
 @testset "2D Potential ($T)" for T in (Float64, Float32)
     Lx, Ly = one(T), one(T)
     B_per = BSplineBasis(UniformMesh(12, (zero(T), Lx)), 3, Periodic()) ⊗
