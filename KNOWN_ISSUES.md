@@ -70,7 +70,7 @@
 - **evidence:** The spectral path takes `Float32` and `Float64` only, so a 2D
   `PoissonSolverSpline` or `HelmholtzSolverSpline` of another element type takes the generalised
   eigendecomposition `eigen(Symmetric(K), Symmetric(M))` on each axis, also on a uniform periodic
-  basis. With Julia 1.13.5 and SimpleSplines 0.7.0, on `PeriodicBSplineBasis(UniformMesh(8,
+  basis. With Julia 1.13.5 and SimpleSplines 0.8.0, on `PeriodicBSplineBasis(UniformMesh(8,
   (zero(T), one(T))), 2)` in both axes: in `BigFloat` both solvers raise `MethodError: no method
   matching eigen!(::Symmetric{BigFloat, Matrix{BigFloat}}, ::Symmetric{BigFloat,
   Matrix{BigFloat}})`; in `Float16` both build and solve into `Float16`, but `eigen` returns

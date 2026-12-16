@@ -810,6 +810,29 @@ end
     end
 end
 
+# The eigenvalues of a symmetric circulant band `c[1] = a`, `c[2] = c[n] = b`,
+# `c[3] = c[n - 1] = d` are `a + 2b cos(2πm/n) + 2d cos(4πm/n)`. The reference is formed in
+# BigFloat from the rounded entries. The phase is reduced modulo `n` before it is divided by `n`
+# in `T`: without the reduction, the quotient of the entries near `j = n` is close to `n` at
+# `n = 1000`, and its rounding moves an eigenvalue by about 140 units of the bound's
+# `eps(T) (|a| + 2|b| + 2|d|)`, against about 1 with it. A power of two as `n` divides exactly
+# and would hide that rounding.
+@testset "circulant half spectrum in $T, n = $n" for T in (Float64, Float32),
+    n in (17, 1000)
+
+    a, b, d = T(2.5), T(-0.75), T(0.125)
+    c = zeros(T, n)
+    c[1] = a
+    c[2] = c[n] = b
+    c[3] = c[n - 1] = d
+    ĉ = PoissonSolvers._circulant_half_spectrum(c)
+    @test ĉ isa Vector{T}
+    @test length(ĉ) == n ÷ 2 + 1
+    ref = [big(a) + 2 * big(b) * cospi(big(2m) / n) + 2 * big(d) * cospi(big(4m) / n)
+           for m in 0:(n ÷ 2)]
+    @test maximum(abs.(big.(ĉ) .- ref)) <= 8 * eps(T) * (abs(a) + 2 * abs(b) + 2 * abs(d))
+end
+
 @testset "2D Potential ($T)" for T in (Float64, Float32)
     Lx, Ly = one(T), one(T)
     B_per = BSplineBasis(UniformMesh(12, (zero(T), Lx)), 3, Periodic()) ⊗
@@ -969,7 +992,7 @@ end
             S_in = view(randn(T, 2n1, n2), 1:2:(2n1), :)
             S_out = view(zeros(T, 2n1, n2), 1:2:(2n1), :)
             # Column blocks: contiguous views, strided like a matrix of `size(B)`.
-            C_in = view(randn(T, n1, n2 + 2), :, 2:(n2 + 1))
+            C_in = view(T.(randn(n1, n2 + 2)), :, 2:(n2 + 1))
             C_out = view(zeros(T, n1, n2 + 2), :, 2:(n2 + 1))
 
             @test @inferred(solve!(U_mat, solver, R_mat)) isa Matrix{T}
@@ -1014,10 +1037,10 @@ end
         BSplineBasis(m, 3, Free()), BSplineBasis(m, 3, Neumann()))
         h = HelmholtzSolverSpline(b, T(1.0), T(0.04))
         n = length(h)
-        r = randn(T, n)
+        r = T.(randn(n))
         u = similar(r)
         # Contiguous views into longer vectors.
-        r_view = view(randn(T, n + 2), 2:(n + 1))
+        r_view = view(T.(randn(n + 2)), 2:(n + 1))
         u_view = view(zeros(T, n + 2), 2:(n + 1))
         @test @inferred(solve!(u, h, r)) isa Vector{T}
         @test @inferred(solve!(u_view, h, r_view)) === u_view

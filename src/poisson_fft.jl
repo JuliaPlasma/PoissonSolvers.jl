@@ -95,7 +95,6 @@ struct PoissonSolverFFT{DT, BT <: FFTWBasis{DT}, OT <: SpectralOperator{DT, 1}} 
        PoissonSolver{DT}
     basis::BT
     operator::OT
-    k⁻²::Vector{DT}
 
     function PoissonSolverFFT(b::FFTWBasis{DT}) where {DT}
         n = length(b)
@@ -107,7 +106,7 @@ struct PoissonSolverFFT{DT, BT <: FFTWBasis{DT}, OT <: SpectralOperator{DT, 1}} 
         k⁻² = DT[m == 0 ? zero(DT) : inv((2π * m / L)^2) for m in 0:(n ÷ 2)]
         operator = SpectralOperator(k⁻², (n,))
 
-        new{DT, typeof(b), typeof(operator)}(b, operator, k⁻²)
+        new{DT, typeof(b), typeof(operator)}(b, operator)
     end
 end
 
