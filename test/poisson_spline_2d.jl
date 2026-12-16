@@ -399,6 +399,28 @@ end
             @test_throws r"^ArgumentError: the 2D stiffness matrix of this basis is singular" PoissonSolverSpline(B)
         end
     end
+
+    # Degree 1 on both axes is the lowest degree accepted.
+    for bc in (Periodic(), Dirichlet())
+        B = BSplineBasis(m1, 1, bc) ⊗ BSplineBasis(m2, 1, bc)
+        @test PoissonSolvers.issolvable(B) === true
+        @test PoissonSolverSpline(B) isa PoissonSolverSpline{T, 2}
+    end
+
+    # Degree 0 on either axis is not H¹-conforming, so it is rejected, also beside an axis of
+    # degree 2 that would make the product solvable. A product that also has a singular
+    # stiffness matrix, `Free() ⊗ Free()`, gets the degree-0 error. Helmholtz with α == 0 checks
+    # the same condition.
+    for (p1, bc1, p2, bc2) in ((0, Periodic(), 0, Periodic()),
+        (0, Periodic(), 2, Dirichlet()),
+        (2, Dirichlet(), 0, Dirichlet()),
+        (0, Free(), 2, Free()))
+        B = BSplineBasis(m1, p1, bc1) ⊗ BSplineBasis(m2, p2, bc2)
+        @test PoissonSolvers.issolvable(B) === false
+        @test_throws r"^ArgumentError: a basis of degree 0 \(order 1\) is not H¹-conforming" PoissonSolverSpline(B)
+        @test_throws r"^ArgumentError: a basis of degree 0 \(order 1\) is not H¹-conforming" HelmholtzSolverSpline(
+            B, zero(T), one(T))
+    end
 end
 
 @testset "2D Poisson rejected inputs ($T)" for T in (Float64, Float32)
@@ -728,6 +750,19 @@ end
             bf, 0.0, 1.0)
         @test_throws r"^ArgumentError: the 2D stiffness matrix of this basis is singular:" HelmholtzSolverSpline(
             bf ⊗ bf, 0.0, 1.0)
+
+        # The stiffness term needs an H¹-conforming basis, so with β > 0 a basis of degree 0 is
+        # rejected also when α > 0. With β == 0 the solver is the L² projection and accepts it.
+        m8 = UniformMesh(8, (zero(T), one(T)))
+        m10 = UniformMesh(10, (zero(T), one(T)))
+        for (b, N) in ((BSplineBasis(m8, 0, Periodic()), 1),
+            (BSplineBasis(m8, 0, Dirichlet()), 1),
+            (BSplineBasis(m8, 0, Periodic()) ⊗ BSplineBasis(m10, 2, Dirichlet()), 2),
+            (BSplineBasis(m10, 2, Dirichlet()) ⊗ BSplineBasis(m8, 0, Dirichlet()), 2))
+            @test_throws r"^ArgumentError: a basis of degree 0 \(order 1\) is not H¹-conforming" HelmholtzSolverSpline(
+                b, one(T), one(T))
+            @test HelmholtzSolverSpline(b, one(T), zero(T)) isa HelmholtzSolverSpline{T, N}
+        end
 
         # DimensionMismatch on 1D and 2D Helmholtz solve!.
         h1 = HelmholtzSolverSpline(b1, 1.0, 0.04)

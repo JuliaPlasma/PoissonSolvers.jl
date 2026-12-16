@@ -22,8 +22,10 @@ function _circulant_half_spectrum(c::AbstractVector{DT}) where {DT}
 end
 
 # Return whether the constant mode `(1, 1)` must be deflated for a pure stiffness problem
-# (`α == 0`), and reject singular non-periodic combinations where both 1D bases represent constants.
+# (`α == 0`), and reject an axis of degree 0 and singular non-periodic combinations where both 1D
+# bases represent constants.
 function _checkbasis2d(b::TensorProductBasis{DT, 2}) where {DT}
+    _isconforming(b) || _throw_degree_zero()
     issolvable(b) || throw(ArgumentError(
         "the 2D stiffness matrix of this basis is singular: both axes represent the " *
         "constants without both being periodic, which -Δφ = ρ leaves undetermined. " *
@@ -32,6 +34,7 @@ function _checkbasis2d(b::TensorProductBasis{DT, 2}) where {DT}
 end
 
 function issolvable(b::TensorProductBasis{DT, 2}) where {DT}
+    _isconforming(b) || return false
     b1, b2 = bases(b)
     b1 isa PeriodicBSplineBasis && b2 isa PeriodicBSplineBasis && return true
     return polynomial_reproduction(b1) < 0 || polynomial_reproduction(b2) < 0
@@ -212,7 +215,8 @@ the element type, and as `f((x, y))` otherwise. A function with both methods, su
 When both axes are periodic, the constant mode is deflated so the returned solution is
 mean-free. Any other combination where both axes represent constants (such as `Free() ⊗ Free()`,
 `Neumann() ⊗ Neumann()`, or `Periodic() ⊗ Free()`) has a singular stiffness matrix and is
-rejected with an `ArgumentError`.
+rejected with an `ArgumentError`. A basis with degree 0 on either axis is rejected too, since it is
+not ``H^1``-conforming; [`issolvable`](@ref) reports both conditions.
 """
 function PoissonSolverSpline(b::TensorProductBasis{DT, 2}) where {DT}
     deflate = _checkbasis2d(b)
