@@ -188,8 +188,9 @@ end
         @test_throws DimensionMismatch solve!(zeros(T, 0), solver, zeros(T, 0))
         @test_throws DimensionMismatch solve!(zeros(T, 63), solver, zeros(T, 63))
 
-        # The plans are UNALIGNED so that they accept a contiguous view at an offset; a
-        # wrong-length view must reach the length check rather than FFTW.
+        # The plans of the solver's SimpleSplines operator are UNALIGNED so that they accept a
+        # contiguous view at an offset; a wrong-length view must reach the length check rather
+        # than FFTW.
         long = zeros(T, 65)
         @test_throws DimensionMismatch solve!(zeros(T, 64), solver, view(long, 2:64))
         @test_throws DimensionMismatch solve!(view(long, 2:64), solver, zeros(T, 64))
