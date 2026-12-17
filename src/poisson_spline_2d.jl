@@ -86,7 +86,8 @@ a `MethodError`, and a `Float16` basis gets its eigenbasis computed in `Float32`
 column-major (axis-1-fastest) `AbstractVector` buffers of length `prod(size(op))`, supports
 aliased `out === rhs`, returns `out`, and allocates zero bytes on preallocated `Float32` and
 `Float64` `Matrix` and `Vector` buffers. It checks the element types and the shapes before it
-writes, with the messages of `PoissonSolverSpline`. The operator holds two scratch matrices, so
+writes, with the messages of `PoissonSolverSpline`. A callable right-hand side has no method:
+the operator holds no quadrature to sample it. The operator holds two scratch matrices, so
 it is not reentrant across tasks: give each task its own operator. It works on host memory only.
 """
 struct SplineOperator2DEigen{DT}
