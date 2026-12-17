@@ -79,3 +79,14 @@
 - **kind:** defect
 - **found:** the requirement "A spline solver of an element type FFTW lacks takes the
   factorisation path", which leaves the 2D solvers of these types out; 2026-12-15
+
+### K12 · Twelve seeded draws of the 2D spline tests are typed, so `Float32` and `Float64` sample different data.
+
+- **location:** `test/poisson_spline_2d.jl` `R_odd = randn(T, size(B_odd))`
+- **evidence:** `grep -c 'randn(T' test/poisson_spline_2d.jl` gives 12. A typed draw
+  `randn(T, …)` takes another stream for each `T`, so a `Float32` and a `Float64` run of one
+  testset differ by sampling noise, not by rounding. The fix draws untyped and rounds on
+  assignment, `T.(randn(…))`, as three other draws of the file do. All 12 draws are on `main`
+  at 0.10.3.
+- **kind:** found late
+- **found:** 2026-12-17
