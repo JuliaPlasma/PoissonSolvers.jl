@@ -20,8 +20,9 @@ makes it worth keeping. The record proper begins with the section below.
   environment that pins SimpleSplines 0.8 cannot install this version. No name or method of
   PoissonSolvers changes: its code uses none of the names that SimpleSplines 0.9 removes, such
   as `grid`, `Basis`, the lazy derivative `b'`, or `size` and `length` on a 1D basis. Results do
-  not change: the full test suite passes without a change to a test. A caller that uses those
-  names of SimpleSplines in its own code follows the SimpleSplines 0.9 release notes.
+  not change: the FFT, finite-difference and spline solvers give bit-identical results to those
+  on SimpleSplines 0.8.2, in `Float64` and `Float32`. A caller that uses those names of
+  SimpleSplines in its own code follows the SimpleSplines 0.9 release notes.
 
 ## [0.11.1] — 2026-12-17
 
