@@ -41,6 +41,7 @@ include("helmholtz_spline.jl")
 include("spline_solvers.jl")
 
 export HelmholtzSolverSpline
+public SplineOperator2DEigen
 
 include("matrixfree.jl")
 

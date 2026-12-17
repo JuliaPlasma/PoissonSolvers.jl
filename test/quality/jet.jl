@@ -68,7 +68,8 @@ if isdefined(JET, :JET_AVAILABLE) ? JET.JET_AVAILABLE :
     end
 
     # test/poisson_spline_2d.jl: 2D PoissonSolverSpline (FFT and Eigen), 1D and 2D
-    # HelmholtzSolverSpline, and 2D Potential update! at both element types.
+    # HelmholtzSolverSpline, SplineOperator2DEigen, and 2D Potential update! at both element
+    # types.
     for T in (Float32, Float64)
         domain = T.((0.0, 1.0))
         b1_p = BSplineBasis(UniformMesh(10, domain), 2, Periodic())
@@ -94,6 +95,14 @@ if isdefined(JET, :JET_AVAILABLE) ? JET.JET_AVAILABLE :
                     (V2, typeof(p2), V2),
                     (S2, typeof(p2), S2))
 
+                @test isempty(JET.get_reports(JET.report_opt(solve!, types; target_modules = m)))
+            end
+
+            # The public eigen operator, which a uniform periodic basis also builds.
+            op = PoissonSolvers.SplineOperator2DEigen(B)
+            for types in ((Matrix{T}, typeof(op), Matrix{T}),
+                (Vector{T}, typeof(op), Vector{T}),
+                (Matrix{T}, typeof(op), Vector{T}))
                 @test isempty(JET.get_reports(JET.report_opt(solve!, types; target_modules = m)))
             end
 

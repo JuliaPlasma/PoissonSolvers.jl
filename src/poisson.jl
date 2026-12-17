@@ -74,7 +74,7 @@ end
 # as if it were exact, an integer one would fail to convert midway, and so would a complex one on
 # most solvers. The result is held to the same rule, so that the solution is neither narrowed nor
 # widened.
-function checkeltype(result, p::PoissonSolver, rhs)
+function checkeltype(result, p, rhs)
     T, S, R = eltype(p), eltype(rhs), eltype(result)
     S === T || throw(ArgumentError(
         "the solver has element type $T, but the right-hand side has $S; convert it to $T"))

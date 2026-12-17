@@ -1,6 +1,6 @@
 using LinearAlgebra
 using PoissonSolvers
-using PoissonSolvers: discretise, loadvector, ndofs, rhs, update!
+using PoissonSolvers: SplineOperator2DEigen, discretise, loadvector, ndofs, rhs, update!
 using Random
 using SimpleSplines
 using Test
@@ -1080,4 +1080,234 @@ end
         end
         @test allocations((u, s, r) -> similar(r), u, h, r) > 0
     end
+end
+
+# Five bases of the public operator, over 8 × 12-cell meshes so that the two axes differ in
+# length: 8 × 12 functions periodic ⊗ periodic, 8 × 13 with a Dirichlet second axis.
+function operator_bases(T)
+    d1 = (zero(T), T(1.7))
+    d2 = (zero(T), T(2.3))
+    return (
+        "uniform Dirichlet" =>
+            BSplineBasis(UniformMesh(8, d1), 2, Dirichlet()) ⊗
+            BSplineBasis(UniformMesh(12, d2), 3, Dirichlet()),
+        "graded Dirichlet" =>
+            BSplineBasis(GradedMesh(8, d1), 2, Dirichlet()) ⊗
+            BSplineBasis(GradedMesh(12, d2), 3, Dirichlet()),
+        "uniform periodic" =>
+            BSplineBasis(UniformMesh(8, d1), 2, Periodic()) ⊗
+            BSplineBasis(UniformMesh(12, d2), 3, Periodic()),
+        "graded periodic" =>
+            BSplineBasis(GradedMesh(8, d1), 2, Periodic()) ⊗
+            BSplineBasis(GradedMesh(12, d2), 3, Periodic()),
+        "uniform periodic x Dirichlet" =>
+            BSplineBasis(UniformMesh(8, d1), 2, Periodic()) ⊗
+            BSplineBasis(UniformMesh(12, d2), 3, Dirichlet()))
+end
+
+# A fixed, non-symmetric right-hand side in Float64, rounded on assignment by the caller.
+function operator_data(n1, n2)
+    [sin(1.3 * i + 0.7 * j^2) + cos(0.37 * i * j) for i in 1:n1, j in 1:n2]
+end
+
+errmsg(f) =
+    try
+        f()
+        "no error"
+    catch e
+        sprint(showerror, e)
+    end
+
+@testset "public SplineOperator2DEigen: public, documented, no Helmholtz parameters" begin
+    @test Base.ispublic(PoissonSolvers, :SplineOperator2DEigen)
+    @test !Base.isexported(PoissonSolvers, :SplineOperator2DEigen)
+    @test Base.Docs.hasdoc(PoissonSolvers, :SplineOperator2DEigen)
+    @test hasmethod(SplineOperator2DEigen, Tuple{TensorProductBasis{Float64, 2}})
+    @test !hasmethod(SplineOperator2DEigen,
+        Tuple{TensorProductBasis{Float64, 2}, Float64, Float64})
+    doc = string(@doc PoissonSolvers.SplineOperator2DEigen)
+    for word in ("SplineOperator2DEigen(b::TensorProductBasis", "solve!", "reentrant",
+        "Float16", "BigFloat", "MethodError", "deflat")
+        @test occursin(word, doc)
+    end
+end
+
+@testset "public SplineOperator2DEigen ($T)" for T in (Float64, Float32)
+    W = T === Float64 ? BigFloat : Float64
+    S = T === Float64 ? Float32 : Float64
+    for (label, B) in operator_bases(T)
+        op = SplineOperator2DEigen(B)
+        p = PoissonSolverSpline(B)
+        n1, n2 = size(B)
+        N = n1 * n2
+        R = T.(operator_data(n1, n2))
+        periodic = all(b -> b isa PeriodicBSplineBasis, bases(B))
+
+        # Always the eigen operator, inferred, whatever the mesh; a uniform periodic basis too,
+        # where PoissonSolverSpline takes the spectral path.
+        @test typeof(op) === SplineOperator2DEigen{T}
+        @test isconcretetype(typeof(op))
+        @test Base.return_types(SplineOperator2DEigen, (typeof(B),)) ==
+              Any[SplineOperator2DEigen{T}]
+        @test @inferred(SplineOperator2DEigen(B)) isa SplineOperator2DEigen{T}
+        @test eltype(op) === T
+        @test eltype(typeof(op)) === T
+        @test size(op) === size(B)
+
+        # The same operator as PoissonSolverSpline's eigen path, bit for bit.
+        if p.operator isa SplineOperator2DEigen
+            @test op.V1 == p.operator.V1
+            @test op.V2 == p.operator.V2
+            @test isequal(op.inv_eig, p.operator.inv_eig)
+            @test isequal(solve!(similar(R), op, R), solve(p, R))
+        end
+
+        # Deflation exactly when both axes are periodic.
+        @test iszero(op.inv_eig[1, 1]) == periodic
+        @test all(isfinite, op.inv_eig)
+
+        # The Galerkin system K u = r, with the load of the mean density removed when periodic,
+        # by its normwise backward error in wider precision.
+        U = solve!(Matrix{T}(undef, n1, n2), op, R)
+        M, K = kronecker_operators(TensorProductQuadrature(B), W)
+        r = W.(vec(R))
+        if periodic
+            m1 = M * ones(W, size(M, 1))
+            r = r .- (sum(r) / sum(m1)) .* m1
+        end
+        u = W.(vec(U))
+        @test backward_error(K, r, u) <= 64 * eps(T)
+        if periodic
+            @test abs(sum(M * u)) <= 64 * eps(T) * sum(abs, M * abs.(u))
+        end
+
+        # Buffers: Matrix and flat Vector in every combination, and aliased.
+        @test solve!(Matrix{T}(undef, n1, n2), op, vec(copy(R))) == U
+        @test solve!(Vector{T}(undef, N), op, R) == vec(U)
+        v = Vector{T}(undef, N)
+        @test solve!(v, op, vec(copy(R))) === v
+        @test v == vec(U)
+        A = copy(R)
+        @test solve!(A, op, A) === A
+        @test A == U
+        a = vec(copy(R))
+        @test solve!(a, op, a) === a
+        @test a == vec(U)
+
+        # Zero, NaN and Inf right-hand sides.
+        @test all(iszero, solve!(fill(T(7), n1, n2), op, zeros(T, n1, n2)))
+        Rn = copy(R)
+        Rn[2, 3] = T(NaN)
+        @test any(isnan, solve!(similar(R), op, Rn))
+        Ri = copy(R)
+        Ri[2, 3] = T(Inf)
+        @test !all(isfinite, solve!(similar(R), op, Ri))
+
+        # Linear in the right-hand side, and finite for subnormal entries.
+        for s in (T(3.7e8), T(3.7e-8))
+            @test isapprox(solve!(similar(R), op, s .* R), s .* U; rtol = 8 * eps(T))
+        end
+        @test all(isfinite, solve!(similar(R), op, (floatmin(T) / 3) .* R))
+
+        # Wrong shapes: PoissonSolverSpline's messages, the result untouched.
+        offset = view(zeros(T, N + 2), Base.IdentityUnitRange(2:(N + 1)))
+        for (out, rhs) in ((zeros(T, n1 + 1, n2), R),
+            (fill(T(42), n1, n2), zeros(T, n2, n1)),
+            (zeros(T, N - 1), vec(R)),
+            (fill(T(42), N), zeros(T, N + 1)),
+            (zeros(T, n1, n2), offset))
+            keep = copy(out)
+            msg = errmsg(() -> solve!(out, op, rhs))
+            @test startswith(msg, "DimensionMismatch: 2D solver expects") ||
+                  startswith(msg, "ArgumentError: offset arrays are not supported")
+            @test msg == errmsg(() -> solve!(copy(keep), p, rhs))
+            @test isequal(out, keep)
+        end
+
+        # Wrong element types: PoissonSolverSpline's messages, the result untouched.
+        for (out, rhs) in ((fill(T(42), n1, n2), S.(R)), (fill(S(42), n1, n2), R),
+            (fill(T(42), n1, n2), round.(Int, R)), (fill(T(42), n1, n2), complex.(R)),
+            (fill(T(42), n1, n2), Matrix{Any}(R)), (fill(T(42), n1, n2), Matrix{Real}(R)),
+            (fill(T(42), n1, n2), R .> 0), (Matrix{Any}(fill(T(42), n1, n2)), R))
+            keep = copy(out)
+            msg = errmsg(() -> solve!(out, op, rhs))
+            @test startswith(msg, "ArgumentError: the solver has element type $T, but the")
+            @test msg == errmsg(() -> solve!(copy(keep), p, rhs))
+            @test isequal(out, keep)
+        end
+        @test_throws "the solver has element type $T, but the right-hand side has $S; " *
+                     "convert it to $T" solve!(zeros(T, n1, n2), op, S.(R))
+
+        # A callable right-hand side has no method.
+        @test_throws r"^MethodError: no method matching solve!\(" solve!(
+            similar(R), op, (x, y) -> x * y)
+
+        # Zero allocations on preallocated buffers.
+        if measured()
+            r = vec(copy(R))
+            @test allocations(solve!, similar(R), op, R) == 0
+            @test allocations(solve!, similar(r), op, r) == 0
+            @test allocations(solve!, similar(R), op, r) == 0
+            @test allocations(solve!, similar(r), op, R) == 0
+            @test allocations(solve!, copy(R), op, R) == 0
+            @test allocations(solve!, R, op, R) == 0
+        end
+    end
+
+    # Rejected bases: PoissonSolverSpline's messages.
+    m1 = UniformMesh(8, (zero(T), one(T)))
+    m2 = UniformMesh(10, (zero(T), one(T)))
+    for (p1, bc1, p2, bc2) in ((0, Periodic(), 0, Periodic()),
+        (0, Periodic(), 2, Dirichlet()),
+        (2, Dirichlet(), 0, Dirichlet()),
+        (0, Free(), 2, Free()),
+        (2, Free(), 2, Free()),
+        (2, Neumann(), 2, Neumann()),
+        (2, Periodic(), 2, Free()),
+        (2, Free(), 2, Periodic()))
+        B = BSplineBasis(m1, p1, bc1) ⊗ BSplineBasis(m2, p2, bc2)
+        msg = errmsg(() -> SplineOperator2DEigen(B))
+        @test startswith(msg, "ArgumentError: ")
+        @test msg == errmsg(() -> PoissonSolverSpline(B))
+    end
+end
+
+@testset "public SplineOperator2DEigen: Float16, BigFloat, Rational and the smallest bases" begin
+    for bc in (Periodic(), Dirichlet())
+        b = BSplineBasis(UniformMesh(8, (zero(Float16), one(Float16))), 2, bc)
+        B = b ⊗ b
+        op = SplineOperator2DEigen(B)
+        @test typeof(op) === SplineOperator2DEigen{Float16}
+        R = Float16.(operator_data(size(B)...))
+        U = solve!(zeros(Float16, size(B)), op, R)
+        @test all(isfinite, U)
+        # PoissonSolverSpline takes the eigen path in Float16 on every basis.
+        @test isequal(U, solve(PoissonSolverSpline(B), R))
+
+        bb = BSplineBasis(UniformMesh(8, (zero(BigFloat), one(BigFloat))), 2, bc)
+        err = try
+            SplineOperator2DEigen(bb ⊗ bb)
+            nothing
+        catch e
+            e
+        end
+        @test err isa MethodError && err.f === LinearAlgebra.eigen!
+    end
+
+    br = BSplineBasis(UniformMesh(4, (0 // 1, 1 // 1)), 2, Dirichlet())
+    @test_throws r"^InexactError: " SplineOperator2DEigen(br ⊗ br)
+    bi = BSplineBasis(UniformMesh(4, (0, 1)), 2, Dirichlet())
+    @test typeof(SplineOperator2DEigen(bi ⊗ bi)) === SplineOperator2DEigen{Float64}
+
+    # One function: u = r / K[1, 1].
+    b1 = BSplineBasis(UniformMesh(2, (0.0, 1.0)), 1, Dirichlet())
+    op = SplineOperator2DEigen(b1 ⊗ b1)
+    @test size(op) == (1, 1)
+    _, K = kronecker_operators(TensorProductQuadrature(b1 ⊗ b1), Float64)
+    @test isapprox(solve!(zeros(1, 1), op, ones(1, 1))[1], 1 / K[1, 1]; rtol = 8 * eps())
+    # Two periodic functions per axis: the constant load is deflated and solves to zero.
+    bp = BSplineBasis(UniformMesh(2, (0.0, 1.0)), 1, Periodic())
+    op = SplineOperator2DEigen(bp ⊗ bp)
+    @test size(op) == (2, 2)
+    @test norm(solve!(zeros(2, 2), op, ones(2, 2)), Inf) <= 8 * eps()
 end
