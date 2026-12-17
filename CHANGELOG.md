@@ -25,13 +25,18 @@ makes it worth keeping. The record proper begins with the section below.
   checks its arguments as before and computes the same mean-free solution, with zero
   allocations on a vector of grid values or a view of one.
 - **`solve!` of the 1D uniform periodic `HelmholtzSolverSpline` and of the 2D uniform periodic
-  `PoissonSolverSpline` and `HelmholtzSolverSpline` raises an `ArgumentError` for an array that
-  is not an `Array`.** On 0.10.3 these solvers accepted an array of another array type, such as
-  a GPU array (checked with a `JLArray`), by copying it through a host buffer. They now apply
-  SimpleSplines' `SpectralOperator`, which refuses an array that is not of the operator's array
-  type. A caller that passes such an array must copy it to an `Array` first. The FFT solver and
-  the 1D `PoissonSolverSpline` did not accept such arrays on 0.10.3 either. No test covered the
-  old behaviour.
+  `PoissonSolverSpline` and `HelmholtzSolverSpline`, of element type `Float32` or `Float64`,
+  raises an `ArgumentError` for a device array.** On 0.10.3 these solvers accepted such an array
+  (checked with a `JLArray`) by copying it through a host buffer. They now apply SimpleSplines'
+  `SpectralOperator`, which refuses an array whose `parent` chain ends in a GPUArraysCore
+  `AbstractGPUArray`, such as an `MtlArray` or a `CuArray`, or a view or reshape of one. A caller
+  that passes a device array must copy it to host memory first. Every array in host memory is
+  accepted without a copy, a view or a reshape of an `Array` included, contiguous or strided. The
+  restriction holds on the spectral path only: a uniform periodic basis of another element type,
+  such as `Float16` or `BigFloat`, takes the factorisation path (1D) or the generalised
+  eigendecomposition (2D) and never reaches `SpectralOperator`. The FFT solver and the 1D
+  `PoissonSolverSpline` did not accept device arrays on 0.10.3 either. No test covered the old
+  behaviour.
 
 ### New Features
 
