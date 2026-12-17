@@ -28,7 +28,7 @@
 
 ### K4 · A constant right-hand side near `floatmax` solves to `NaN`, not to zero.
 
-- **location:** `src/poisson_fft.jl:136`
+- **location:** `src/poisson_fft.jl` `function solve!(coeffs::AbstractVector, p::PoissonSolverFFT`
 - **evidence:** `solve(PoissonSolver(FFTWBasis(T.((0, 1)), 64)), x -> floatmax(T) / 2)` returns a
   vector that is not all finite, in `Float32` and in `Float64`. A constant is in the kernel of the
   periodic operator and the k = 0 factor is zero instead of `1/k²`, so the mean-free solution is
@@ -38,22 +38,9 @@
 - **kind:** found late
 - **found:** 2026-10-11; reproduced on base commit `6146203` as well as this branch.
 
-### K5 · A periodic spline solver does not build beside FFTA 0.3.2.
-
-- **location:** —
-- **evidence:** `PeriodicBasisSpline` builds its mass operator through SimpleSplines'
-  `CirculantMass`, which calls `plan_rfft(c; flags)`. FFTA 0.3.2 adds a `plan_rfft` method that is
-  ambiguous with FFTW 1.10's, so with FFTA loaded, as CairoMakie loads it, the build raises
-  `MethodError: … plan_rfft … is ambiguous` with SimpleSplines 0.3.4. The FFT solver has the same
-  call and builds beside FFTA; `test/integration/ffta.jl` checks that and runs last in `core`, so
-  that the spline tests do not run beside FFTA. The fix is upstream, in JuliaDEC/SimpleSplines.jl
-  PR #43.
-- **kind:** upstream
-- **found:** 2026-11-02
-
 ### K6 · Unscaled Galerkin operators overflow or underflow at extreme parameter or domain scales.
 
-- **location:** `src/poisson_spline_2d.jl:115`
+- **location:** `src/poisson_spline_2d.jl` `λ = α * m1hat[i] * m2hat[j] +`
 - **evidence:** `HelmholtzSolverSpline` and 2D `PoissonSolverSpline` assemble unscaled Galerkin
   operators `α * M + β * K` and invert eigenvalues directly. At extreme scales outside the normal
   domain: `HelmholtzSolverSpline(BSplineBasis(UniformMesh(8, (0.0f0, 1.0f0)), 2, Free()) ⊗
@@ -68,7 +55,7 @@
 
 ### K10 · A 2D spline solve with right-hand side entries near `floatmax` returns non-finite values.
 
-- **location:** `src/poisson_spline_2d.jl:161`
+- **location:** `src/poisson_spline_2d.jl` `op::SpectralOperator,`
 - **evidence:** `solve(s, fill(floatmax(T) / 2, size(s)))` returns non-finite (`NaN`/`Inf`)
   entries in both `Float64` and `Float32` on both the 2D `rfft` and 2D eigendecomposition paths
   (for both `PoissonSolverSpline` and `HelmholtzSolverSpline`), because `rfft` and the matrix
@@ -76,3 +63,30 @@
   right-hand side before `solve!` avoids the overflow.
 - **kind:** found late
 - **found:** 2026-11-30
+
+### K11 · A 2D spline solver in `Float16` or `BigFloat` fails or computes in `Float32`.
+
+- **location:** `src/poisson_spline_2d.jl` `F1 = eigen(Symmetric(K1), Symmetric(M1))`
+- **evidence:** The spectral path takes `Float32` and `Float64` only, so a 2D
+  `PoissonSolverSpline` or `HelmholtzSolverSpline` of another element type takes the generalised
+  eigendecomposition `eigen(Symmetric(K), Symmetric(M))` on each axis, also on a uniform periodic
+  basis. With Julia 1.13.5 and SimpleSplines 0.8.0, on `PeriodicBSplineBasis(UniformMesh(8,
+  (zero(T), one(T))), 2)` in both axes: in `BigFloat` both solvers raise `MethodError: no method
+  matching eigen!(::Symmetric{BigFloat, Matrix{BigFloat}}, ::Symmetric{BigFloat,
+  Matrix{BigFloat}})`; in `Float16` both build and solve into `Float16`, but `eigen` returns
+  `Float32` eigenvalues, so the eigenbasis is computed in `Float32` and rounded. The 1D solvers of
+  both types take the factorisation path and solve in their own type.
+- **kind:** defect
+- **found:** the requirement "A spline solver of an element type FFTW lacks takes the
+  factorisation path", which leaves the 2D solvers of these types out; 2026-12-15
+
+### K12 · Twelve seeded draws of the 2D spline tests are typed, so `Float32` and `Float64` sample different data.
+
+- **location:** `test/poisson_spline_2d.jl` `R_odd = randn(T, size(B_odd))`
+- **evidence:** `grep -c 'randn(T' test/poisson_spline_2d.jl` gives 12. A typed draw
+  `randn(T, …)` takes another stream for each `T`, so a `Float32` and a `Float64` run of one
+  testset differ by sampling noise, not by rounding. The fix draws untyped and rounds on
+  assignment, `T.(randn(…))`, as three other draws of the file do. All 12 draws are on `main`
+  at 0.10.3.
+- **kind:** found late
+- **found:** 2026-12-17

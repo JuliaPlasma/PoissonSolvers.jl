@@ -115,9 +115,12 @@ p(domain[begin]), p(domain[end])
 
 Pass a 2D `SimpleSplines.TensorProductBasis{T, 2}` to [`PoissonSolverSpline`](@ref) or
 [`Potential`](@ref) to solve ``-\Delta \phi = \rho`` in two dimensions. When both axes are uniform
-periodic, the discrete stiffness system is inverted directly by 2D `rfft`; on all other
-combinations (Dirichlet, mixed periodic–Dirichlet, Neumann–Dirichlet, or graded meshes), it is
-inverted by 1D generalised eigendecomposition along each axis.
+periodic of element type `Float32` or `Float64`, the discrete stiffness system is inverted directly
+by 2D `rfft`; on all other combinations (Dirichlet, mixed periodic–Dirichlet, Neumann–Dirichlet,
+graded meshes, or another element type), it is inverted by 1D generalised eigendecomposition along
+each axis. That path needs `LinearAlgebra.eigen` for the element type: a `BigFloat` basis raises a
+`MethodError`, and a `Float16` basis gets its eigenbasis computed in `Float32` and rounded (K11 in
+the package's `KNOWN_ISSUES.md`).
 
 Both `AbstractMatrix` buffers of `size(basis)` and flat column-major (axis-1-fastest)
 `AbstractVector` buffers of length `nbasis(basis)` are accepted by [`solve!`](@ref) and

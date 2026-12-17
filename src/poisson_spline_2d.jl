@@ -1,5 +1,25 @@
-_is_uniform_periodic(b::PeriodicBSplineBasis) = mesh(b) isa UniformMesh
+# Whether a basis takes the spectral path: periodic on a uniform mesh, and of an element type that
+# `SpectralOperator` transforms, Float32 or Float64. Any other basis takes the factorisation path.
+function _is_uniform_periodic(b::PeriodicBSplineBasis)
+    return eltype(b) <: Union{Float32, Float64} && mesh(b) isa UniformMesh
+end
 _is_uniform_periodic(::AbstractBSplineBasis) = false
+
+# The real part of the discrete Fourier transform of the first column `c` of a circulant matrix,
+# at the modes `m = 0, …, length(c) ÷ 2`: `Σⱼ c[j] cos(2π m (j - 1) / n)`. For a symmetric
+# column these are the eigenvalues of the matrix, in the frequency order of `rfft`. Only the
+# nonzero entries of the band contribute, so the cost is O(n p) for a basis of degree p.
+function _circulant_half_spectrum(c::AbstractVector{DT}) where {DT}
+    n = length(c)
+    ĉ = zeros(DT, n ÷ 2 + 1)
+    for j in eachindex(c)
+        iszero(c[j]) && continue
+        for m in eachindex(ĉ)
+            ĉ[m] += c[j] * cospi(DT(2 * mod((m - 1) * (j - 1), n)) / DT(n))
+        end
+    end
+    return ĉ
+end
 
 # Return whether the constant mode `(1, 1)` must be deflated for a pure stiffness problem
 # (`α == 0`), and reject an axis of degree 0 and singular non-periodic combinations where both 1D
@@ -43,16 +63,6 @@ function _checkshape2d(arr::AbstractVector, sz::Tuple{Int, Int}, name::AbstractS
     return nothing
 end
 
-# 2D uniform periodic B-spline operator inverted by 2D rfft.
-# Holds transform and real-space scratch buffers, so solves are allocation-free and not reentrant.
-struct SplineOperator2DFFT{DT, PT, IT}
-    plan::PT
-    iplan::IT
-    inv_eig::Matrix{DT}
-    buf::Matrix{Complex{DT}}
-    work::Matrix{DT}
-end
-
 # 2D general B-spline operator inverted by 1D generalised eigendecomposition along each axis.
 # Holds two scratch matrices, so solves are allocation-free and not reentrant.
 struct SplineOperator2DEigen{DT}
@@ -70,30 +80,14 @@ function _build_spline_operator_2d(
     q1, q2 = quadratures(q)
     n1, n2 = size(b)
 
+    # Both axes uniform periodic: a `SpectralOperator` on the half spectrum of the first axis.
     if _is_uniform_periodic(b1) && _is_uniform_periodic(b2)
-        flags = FFTW.ESTIMATE | FFTW.UNALIGNED
-        # Call FFTW's `plan_rfft` through `invoke` and build the inverse with `inv(plan)` so
-        # loading `FFTA` beside `FFTW` does not introduce method ambiguities.
-        plan = invoke(plan_rfft, Tuple{StridedArray{DT}, Any},
-            Matrix{DT}(undef, n1, n2), (1, 2); flags)
-        iplan = inv(plan)
-
-        m1 = Vector{DT}(mass_matrix(q1)[:, 1])
-        k1 = Vector{DT}(stiffness_matrix(q1)[:, 1])
-        m2 = Vector{DT}(mass_matrix(q2)[:, 1])
-        k2 = Vector{DT}(stiffness_matrix(q2)[:, 1])
-
-        p1 = invoke(
-            plan_rfft, Tuple{StridedArray{DT}, Any}, Vector{DT}(undef, n1), (1,); flags)
-        p2 = invoke(
-            plan_rfft, Tuple{StridedArray{DT}, Any}, Vector{DT}(undef, n2), (1,); flags)
-
-        m1hat = real.(p1 * m1)
-        k1hat = real.(p1 * k1)
+        m1hat = _circulant_half_spectrum(Vector{DT}(mass_matrix(q1)[:, 1]))
+        k1hat = _circulant_half_spectrum(Vector{DT}(stiffness_matrix(q1)[:, 1]))
         k1hat[1] = zero(DT)
 
-        m2r = real.(p2 * m2)
-        k2r = real.(p2 * k2)
+        m2r = _circulant_half_spectrum(Vector{DT}(mass_matrix(q2)[:, 1]))
+        k2r = _circulant_half_spectrum(Vector{DT}(stiffness_matrix(q2)[:, 1]))
         k2r[1] = zero(DT)
 
         nh1 = n1 ÷ 2 + 1
@@ -121,10 +115,7 @@ function _build_spline_operator_2d(
             end
         end
 
-        buf = Matrix{Complex{DT}}(undef, nh1, n2)
-        work = Matrix{DT}(undef, n1, n2)
-        return SplineOperator2DFFT{DT, typeof(plan), typeof(iplan)}(
-            plan, iplan, inv_eig, buf, work)
+        return SpectralOperator(inv_eig, (n1, n2))
     else
         M1 = Matrix{DT}(mass_matrix(q1))
         K1 = Matrix{DT}(stiffness_matrix(q1))
@@ -161,18 +152,9 @@ function _build_spline_operator_2d(
     end
 end
 
-function _apply_operator_2d!(out::AbstractVecOrMat, op::SplineOperator2DFFT{DT},
-        rhs::AbstractVecOrMat) where {DT}
-    rhs_mat = rhs isa Matrix{DT} ? rhs : copyto!(op.work, rhs)
-    mul!(op.buf, op.plan, rhs_mat)
-    op.buf .*= op.inv_eig
-    if out isa Matrix{DT}
-        mul!(out, op.iplan, op.buf)
-    else
-        mul!(op.work, op.iplan, op.buf)
-        copyto!(out, op.work)
-    end
-    return out
+function _apply_operator_2d!(out::AbstractVecOrMat, op::SpectralOperator,
+        rhs::AbstractVecOrMat)
+    return mul!(out, op, rhs)
 end
 
 function _apply_operator_2d!(out::AbstractVecOrMat, op::SplineOperator2DEigen{DT},
@@ -216,9 +198,12 @@ end
 
 A 2D tensor-product B-spline Galerkin solver for ``-\Delta \phi = \rho`` on `b`.
 
-When both axes are uniform periodic (`PeriodicBSplineBasis` on `UniformMesh`), the stiffness
-operator is inverted directly by 2D `rfft` in ``O(N \log N)`` time. Otherwise it is inverted
-by 1D generalised eigendecomposition along each axis in ``O(N^{3/2})`` time.
+When both axes are uniform periodic (`PeriodicBSplineBasis` on `UniformMesh`) of element type
+`Float32` or `Float64`, the stiffness operator is inverted directly by 2D `rfft` in
+``O(N \log N)`` time. Otherwise it is inverted by 1D generalised eigendecomposition along each
+axis in ``O(N^{3/2})`` time, which needs `LinearAlgebra.eigen` for the element type: a `BigFloat`
+basis raises a `MethodError`, and a `Float16` basis gets its eigenbasis computed in `Float32` and
+rounded.
 
 [`solve!`](@ref) accepts both `AbstractMatrix` buffers of `size(b)` and flat column-major
 (axis-1-fastest) `AbstractVector` buffers of length `nbasis(b)`, supports aliased `out === rhs`,

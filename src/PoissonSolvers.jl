@@ -1,9 +1,9 @@
 module PoissonSolvers
 
-using FFTW: FFTW, plan_rfft
 using LinearAlgebra: LinearAlgebra, Symmetric, dot, eigen, mul!
 using SimpleSplines: SimpleSplines, AbstractBSplineBasis, BSplineBasis, Dirichlet,
-                     MassOperator, PeriodicBSplineBasis, Spline, SplineQuadrature,
+                     MassOperator, PeriodicBSplineBasis, SpectralOperator, Spline,
+                     SplineQuadrature,
                      TensorProductBasis, TensorProductQuadrature, UniformMesh, bases,
                      basis_values, contract, degree, mass_matrix, mass_operator,
                      mass_solve!, mesh, nbasis, polynomial_reproduction, quadrature_nodes,

@@ -2,6 +2,7 @@ using PoissonSolvers
 using PoissonSolvers: _apply_L!, _apply_Δₓ!, _apply_Δₓ₄!, _sum
 using LinearAlgebra
 using Random
+using SimpleSplines: SpectralOperator
 using Test
 
 Random.seed!(1234)
@@ -119,10 +120,10 @@ end
 
     # `1 - R`, with `R` the projection onto the constants, is exactly what the FFT backend does
     # to the right-hand side, where the factor of the k = 0 mode is zero.
+    σ = ones(length(b) ÷ 2 + 1)
+    σ[1] = 0
     deflated = similar(ρ)
-    mul!(fft.ρ̂, fft.plan, ρ)
-    fft.ρ̂[1] = 0
-    mul!(deflated, fft.iplan, fft.ρ̂)
+    mul!(deflated, SpectralOperator(σ, (length(b),)), ρ)
     @test ρ .- sum(ρ) / length(ρ) ≈ deflated rtol=1e-14
 
     # Every backend drops a constant in the source rather than failing on it, and returns the

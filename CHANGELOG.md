@@ -12,6 +12,70 @@ the tags. That gap is deliberate, and is named rather than
 reconstructed, because a changelog assembled after the fact loses exactly the reasoning that
 makes it worth keeping. The record proper begins with the section below.
 
+## [Unreleased]
+
+### Breaking Changes
+
+- **`PoissonSolverFFT` holds a SimpleSplines `SpectralOperator`, and its type parameters and
+  fields change.** The type is `PoissonSolverFFT{DT, BT, OT}`, with `OT <: SpectralOperator{DT,
+  1}`, in place of `PoissonSolverFFT{DT, BT, PT, IT}`; the fields `plan`, `iplan`, `ρ̂` and
+  `k⁻²` give way to one field `operator`, which holds the inverse symbol, and `basis` stays. A
+  method or a test that names four type parameters, or reads `plan`, `iplan`, `ρ̂` or `k⁻²`,
+  must change; `solver isa PoissonSolverFFT` and `PoissonSolverFFT{DT}` still match. `solve!`
+  checks its arguments as before and computes the same mean-free solution, with zero
+  allocations on a vector of grid values or a view of one.
+- **`solve!` of the 1D uniform periodic `HelmholtzSolverSpline` and of the 2D uniform periodic
+  `PoissonSolverSpline` and `HelmholtzSolverSpline`, of element type `Float32` or `Float64`,
+  raises an `ArgumentError` for a device array.** On 0.10.3 these solvers accepted such an array
+  (checked with a `JLArray`) by copying it through a host buffer. They now apply SimpleSplines'
+  `SpectralOperator`, which refuses an array whose `parent` chain ends in a GPUArraysCore
+  `AbstractGPUArray`, such as an `MtlArray` or a `CuArray`, or a view or reshape of one. A caller
+  that passes a device array must copy it to host memory first. Every array in host memory is
+  accepted without a copy, a view or a reshape of an `Array` included, contiguous or strided. The
+  restriction holds on the spectral path only: a uniform periodic basis of another element type,
+  such as `Float16` or `BigFloat`, takes the factorisation path (1D) or the generalised
+  eigendecomposition (2D) and never reaches `SpectralOperator`. The FFT solver and the 1D
+  `PoissonSolverSpline` did not accept device arrays on 0.10.3 either. No test covered the old
+  behaviour.
+
+### New Features
+
+- **`solve!` of `PoissonSolverFFT` accepts a view with a non-unit stride, without allocating.**
+  On 0.10.3 it raised `ArgumentError: FFTW plan applied to wrong-strides array`. A testset
+  covers it.
+
+### Changed
+
+- **FFTW is no longer a dependency.** The FFT solver and the uniform periodic 1D Helmholtz and 2D
+  spline solvers apply SimpleSplines' `SpectralOperator`, which plans the transforms, in place
+  of three copies of that operator in this package. Each solver still builds its own symbol: the
+  stiffness factor of the constant mode stays exactly zero, so a small `α / β` keeps its positive
+  constant mode, and the `m = 0` factor of the FFT solver stays zero. The symbols of the spline
+  solvers are the cosine sums of the first column of the circulant mass and stiffness matrices,
+  in place of their FFT, so some results move in the last bits, and more for a Helmholtz solve.
+  Against 0.10.3, in `Float32` and `Float64` on 86 fixed problems, the FFT solver and the 1D
+  `PoissonSolverSpline` are bitwise unchanged; the 2D uniform periodic Poisson and Helmholtz
+  solutions move by up to 5 eps, and the 1D uniform periodic Helmholtz solutions by up to 53 eps
+  (degree 2, n = 63 and 64), normwise in units of eps(T)·max|u|. Both versions have the same
+  forward error against a 256-bit solve of the same matrices: the difference is the rounding of
+  the symbol, amplified by the condition number of the system, not a loss of accuracy. The
+  SimpleSplines floor rises to 0.8.0, the release whose `SpectralOperator` applies to a
+  contiguous view without allocating, so that `solve!` into such a view allocates nothing.
+- **A 1D `PoissonSolverSpline` or `HelmholtzSolverSpline` on a uniform periodic basis in
+  `Float16` or `BigFloat` builds and solves in that type.** It takes the factorisation path that
+  SimpleSplines chooses for the type. Before, both raised an error inside SimpleSplines 0.6's
+  circulant mass operator, which their `SplineQuadrature` builds. A 2D solver of these types
+  takes the generalised eigendecomposition, which fails in `BigFloat` and computes in `Float32`
+  for `Float16`: known issue K11.
+- **`scripts/verify_kernel_projection.jl` takes `rfft` from FFTA** and runs with
+  `--project=test`, the environment that holds FFTA. It calls FFTA's `plan_rfft` method by
+  `invoke`, so it also runs with FFTA 0.3.2, whose method is ambiguous with FFTW's.
+- **Known issue K5 leaves `KNOWN_ISSUES.md`: it no longer reproduces.** The fix is upstream,
+  SimpleSplines.jl PR #43 (JuliaDEC/SimpleSplines.jl). A 1D `PoissonSolverSpline`, a 1D
+  `HelmholtzSolverSpline` and a `PoissonSolverFFT` build and solve beside FFTA 0.3.2, in
+  `Float32` and `Float64`, also on 0.10.3 with SimpleSplines 0.6.6, so K5 was already stale
+  before this change.
+
 ## [0.10.3] — 2026-12-16
 
 ### Fixed

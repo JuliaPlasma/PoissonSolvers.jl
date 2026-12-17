@@ -1,3 +1,4 @@
+using LinearAlgebra: mul!, norm
 using PoissonSolvers
 using PoissonSolvers: nearest_index, nearest_indices
 using Random
@@ -26,6 +27,31 @@ Random.seed!(1234)
 
         # The constant mode is not determined by the equation, and this solver drops it.
         @test sum(φ) / length(φ) ≈ 0 atol=1e-12
+
+        # A source with a nonzero mean: the constant has the factor zero, so it leaves the
+        # solution unchanged and mean-free. The bounds, first order in eps(): a transform of
+        # length n rounds by at most about 3.4 log2(n) eps() ‖x‖₂ (the radix-2 bound), and the
+        # symbol is at most (L/2π)². The inverse transform of a spectrum whose m = 0 entry is
+        # exactly zero has a mean of at most 3.4 log2(n) eps() max|φ₁|, and the pairwise sum
+        # of the test adds 0.5 log2(n) eps() max|φ₁|. φ₁ - φ is the rounding of two solves,
+        # (L/2π)² (6.8 log2(n) + 0.5) eps() (‖f‖₂ + ‖1 + f‖₂), plus the rounding of 1 + f,
+        # which the zero factor of the constant does not remove: (L/2π)² eps()/2 ‖1 + f‖₂.
+        # Measured: the means are 1.8e-17 and 3.0e-18 against 5.3e-15, and ‖φ₁ - φ‖₂ is
+        # 9.5e-19 and 3.5e-16 against 1.2e-13 and 6.6e-13. A mutant with the factor (L/2π)² at
+        # m = 0 must fail both bounds: its means are 0.025 and 4, its differences 0.20 and 32.
+        n, L = length(xs), domain[end] - domain[begin]
+        mean_bound(ψ₁) = 4 * log2(n) * eps() * maximum(abs, ψ₁)
+        diff_bound = 8 * log2(n) * eps() * (L / 2π)^2 * (norm(f.(xs)) + norm(1 .+ f.(xs)))
+        φ₁ = solve(solver, x -> 1 + f(x))
+        @test norm(φ₁ - φ) <= diff_bound
+        @test abs(sum(φ₁) / n) <= mean_bound(φ₁)
+
+        σ = [m == 0 ? (L / 2π)^2 : (L / (2π * m))^2 for m in 0:(n ÷ 2)]
+        mutant = SpectralOperator(σ, (n,))
+        ψ = mul!(similar(φ), mutant, f.(xs))
+        ψ₁ = mul!(similar(φ), mutant, 1 .+ f.(xs))
+        @test norm(ψ₁ - ψ) > diff_bound
+        @test abs(sum(ψ₁) / n) > mean_bound(ψ₁)
     end
 end
 
@@ -132,6 +158,27 @@ allocations(f::F, a::A, b::B, c::C) where {F, A, B, C} = (f(a, b, c); @allocated
     @test allocations(x -> similar(ρ), 0.3) > 0
 end
 
+@testset "a solve into views allocates nothing, $T" for T in (Float64, Float32)
+    solver = PoissonSolverFFT(FFTWBasis(T.((0.0, 1.0)), 64))
+    n = length(solver)
+    ρ = view(T.(randn(n + 2)), 2:(n + 1))
+    φ = view(zeros(T, n + 2), 2:(n + 1))
+    @test @inferred(solve!(φ, solver, ρ)) === φ
+    @test isapprox(φ, solve(solver, copy(ρ)); rtol = 8 * eps(T))
+
+    # Views with a stride of 2, which the operator copies through its scratch.
+    ρ₂ = view(T.(randn(2n)), 1:2:(2n))
+    φ₂ = view(zeros(T, 2n), 1:2:(2n))
+    @test @inferred(solve!(φ₂, solver, ρ₂)) === φ₂
+    @test isapprox(φ₂, solve(solver, copy(ρ₂)); rtol = 8 * eps(T))
+
+    # Skipped where a run instruments coverage.
+    if Base.JLOptions().code_coverage == 0
+        @test allocations(solve!, φ, solver, ρ) == 0
+        @test allocations(solve!, φ₂, solver, ρ₂) == 0
+    end
+end
+
 @testset "the derivative is inferred and allocates nothing, $T" for T in (Float64, Float32)
     basis = FFTWBasis(T.((0.0, 1.0)), 64)
     ds = derivative(Potential(basis, rand(T, length(basis))).potential, 1)
@@ -168,8 +215,9 @@ end
         @test_throws DimensionMismatch solve!(zeros(T, 0), solver, zeros(T, 0))
         @test_throws DimensionMismatch solve!(zeros(T, 63), solver, zeros(T, 63))
 
-        # The plans are UNALIGNED so that they accept a contiguous view at an offset; a
-        # wrong-length view must reach the length check rather than FFTW.
+        # The plans of the solver's SimpleSplines operator are UNALIGNED so that they accept a
+        # contiguous view at an offset; a wrong-length view must reach the length check rather
+        # than FFTW.
         long = zeros(T, 65)
         @test_throws DimensionMismatch solve!(zeros(T, 64), solver, view(long, 2:64))
         @test_throws DimensionMismatch solve!(view(long, 2:64), solver, zeros(T, 64))

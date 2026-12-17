@@ -2,7 +2,9 @@
 #
 # Run in a fresh process:
 #
-#     julia --startup-file=no --project=. scripts/verify_kernel_projection.jl
+#     julia --startup-file=no --project=test scripts/verify_kernel_projection.jl
+#
+# The test environment holds FFTA, PoissonSolvers and SimpleSplines.
 #
 # Constants lie in the kernel of the periodic stiffness matrix, so `-φ'' = ρ` fixes φ only up to
 # one. Two cures give the same answer. The rank-one shift by the mean projector, `S + 𝟙𝟙ᵀ/N`,
@@ -22,13 +24,19 @@
 #      of order one it also costs two orders of condition number. The deflation has no scale to
 #      get wrong.
 
-using FFTW
+using FFTA: plan_rfft
 using LinearAlgebra
 using PoissonSolvers
 using Printf
 using SimpleSplines
 using SparseArrays
 using Test
+
+# SimpleSplines loads FFTW, and FFTW and FFTA 0.3.2 both define `plan_rfft` on a real `Vector`
+# and a region of integers with neither method more specific, so a plain `rfft` raises an
+# ambiguity `MethodError` there. The `invoke` names FFTA's method, which FFTA 0.3.2 and 0.3.3
+# both have for an `AbstractVector` and an `Int`; FFTW's takes a strided array only.
+rfft(x::Vector{Float64}) = invoke(plan_rfft, Tuple{AbstractVector{Float64}, Int}, x, 1) * x
 
 const DOMAIN = (0.0, 2π)
 const ORDER = 5                        # k = p + 1, so the degree is 4

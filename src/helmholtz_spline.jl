@@ -6,50 +6,25 @@ function _validate_helmholtz_params(::Type{DT}, α::Real, β::Real) where {DT}
     return α_dt, β_dt
 end
 
-# 1D uniform periodic operator, inverted by rfft. The stiffness factor of the constant mode is
-# set to its exact value, zero, so with `α > 0` that mode keeps the eigenvalue
-# `α * mhat[1] > 0` however small `α / β` is; SimpleSplines' circulant inverse treats an
-# eigenvalue below its relative cutoff as zero and would reject it. With `α == 0` the constant
-# mode is the kernel and is deflated, which is the projection `kernel = :project` makes.
-# Holds transform and real-space scratch buffers, so solves are allocation-free and not reentrant.
-struct SplineOperator1DFFT{DT, PT, IT}
-    plan::PT
-    iplan::IT
-    inv_eig::Vector{DT}
-    buf::Vector{Complex{DT}}
-    work::Vector{DT}
-end
-
+# 1D uniform periodic operator: a `SpectralOperator` whose symbol is the inverse of the
+# eigenvalues `α * mhat + β * khat`. The stiffness factor of the constant mode is set to its exact
+# value, zero, so with `α > 0` that mode keeps the eigenvalue `α * mhat[1] > 0` however small
+# `α / β` is; SimpleSplines' circulant inverse treats an eigenvalue below its relative cutoff as
+# zero and would reject it. With `α == 0` the constant mode is the kernel and is deflated, which
+# is the projection `kernel = :project` makes. The operator holds the transform scratch, so
+# solves are allocation-free and not reentrant.
 function _build_helmholtz_operator_1d_fft(q::SplineQuadrature{DT}, α::DT, β::DT) where {DT}
     n = nbasis(basis(q))
-    flags = FFTW.ESTIMATE | FFTW.UNALIGNED
-    # `invoke` and `inv(plan)` as in `_build_spline_operator_2d`, for the same reason.
-    plan = invoke(
-        plan_rfft, Tuple{StridedArray{DT}, Any}, Vector{DT}(undef, n), (1,); flags)
-    iplan = inv(plan)
-    mhat = real.(plan * Vector{DT}(mass_matrix(q)[:, 1]))
-    khat = real.(plan * Vector{DT}(stiffness_matrix(q)[:, 1]))
+    mhat = _circulant_half_spectrum(Vector{DT}(mass_matrix(q)[:, 1]))
+    khat = _circulant_half_spectrum(Vector{DT}(stiffness_matrix(q)[:, 1]))
     khat[1] = zero(DT)
     inv_eig = inv.(α .* mhat .+ β .* khat)
     iszero(α) && (inv_eig[1] = zero(DT))
-    buf = Vector{Complex{DT}}(undef, length(inv_eig))
-    work = Vector{DT}(undef, n)
-    return SplineOperator1DFFT{DT, typeof(plan), typeof(iplan)}(
-        plan, iplan, inv_eig, buf, work)
+    return SpectralOperator(inv_eig, (n,))
 end
 
-function _apply_operator_1d!(out::AbstractVector, op::SplineOperator1DFFT{DT},
-        rhs::AbstractVector) where {DT}
-    rhs_vec = rhs isa Vector{DT} ? rhs : copyto!(op.work, rhs)
-    mul!(op.buf, op.plan, rhs_vec)
-    op.buf .*= op.inv_eig
-    if out isa Vector{DT}
-        mul!(out, op.iplan, op.buf)
-    else
-        mul!(op.work, op.iplan, op.buf)
-        copyto!(out, op.work)
-    end
-    return out
+function _apply_operator_1d!(out::AbstractVector, op::SpectralOperator, rhs::AbstractVector)
+    return mul!(out, op, rhs)
 end
 
 @doc raw"""
@@ -96,11 +71,12 @@ positive definite, so every boundary condition (`Periodic()`, `Dirichlet()`, `Fr
 `Neumann()`) is accepted without constant-mode deflation. When `α == 0`, the same singularity and
 periodic-deflation rules as [`PoissonSolverSpline`](@ref) apply.
 
-A uniform periodic basis is inverted by `rfft`, with the constant mode's stiffness factor set to
-zero, so a small `α / β > 0` keeps its positive constant mode. Every other basis goes through the
-factorisation `SimpleSplines` chooses for it. [`solve!`](@ref) allocates zero bytes on
-preallocated vectors for uniform periodic and bounded bases. Because the solver holds internal
-scratch buffers, it is not reentrant across tasks: give each task its own solver.
+A uniform periodic basis of element type `Float32` or `Float64` is inverted by `rfft`, with the
+constant mode's stiffness factor set to zero, so a small `α / β > 0` keeps its positive constant
+mode. Every other basis goes through the factorisation `SimpleSplines` chooses for it.
+[`solve!`](@ref) allocates zero bytes on preallocated vectors for uniform periodic and bounded
+bases. Because the solver holds internal scratch buffers, it is not reentrant across tasks: give
+each task its own solver.
 """
 function HelmholtzSolverSpline(b::AbstractBSplineBasis{DT}, α::Real, β::Real) where {DT}
     α_dt, β_dt = _validate_helmholtz_params(DT, α, β)
@@ -141,13 +117,15 @@ every combination of boundary conditions is accepted without constant-mode defla
 `α == 0`, the same singularity and periodic-deflation rules as the 2D
 [`PoissonSolverSpline`](@ref) apply.
 
-When both axes are uniform periodic, the operator is inverted by 2D `rfft`; every other
-combination goes through 1D generalised eigendecomposition along each axis. [`solve!`](@ref)
-accepts both `AbstractMatrix` buffers of `size(basis)` and flat column-major `AbstractVector`
-buffers of length `nbasis(basis)`, and allocates zero bytes on preallocated arrays. Because the
-solver holds internal scratch buffers, it is not reentrant across tasks: give each task its own
-solver. A function right-hand side is called as `f(x, y)` when that method exists, `f((x, y))`
-otherwise.
+When both axes are uniform periodic of element type `Float32` or `Float64`, the operator is
+inverted by 2D `rfft`; every other combination goes through 1D generalised eigendecomposition
+along each axis, which needs `LinearAlgebra.eigen` for the element type: a `BigFloat` basis
+raises a `MethodError`, and a `Float16` basis gets its eigenbasis computed in `Float32` and
+rounded. [`solve!`](@ref) accepts both `AbstractMatrix` buffers of `size(basis)` and flat
+column-major `AbstractVector` buffers of length `nbasis(basis)`, and allocates zero bytes on
+preallocated arrays. Because the solver holds internal scratch buffers, it is not reentrant across
+tasks: give each task its own solver. A function right-hand side is called as `f(x, y)` when that
+method exists, `f((x, y))` otherwise.
 """
 function HelmholtzSolverSpline(b::TensorProductBasis{DT, 2}, α::Real, β::Real) where {DT}
     α_dt, β_dt = _validate_helmholtz_params(DT, α, β)

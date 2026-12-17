@@ -779,6 +779,89 @@ end
     end
 end
 
+# FFTW transforms only Float32 and Float64, so a uniform periodic basis of another element type
+# takes the factorisation path, SimpleSplines' unpivoted cyclic banded LU. The backward error is
+# evaluated with 512-bit BigFloat arithmetic, twice the default precision of BigFloat. The
+# bound, first order in the solver's unit roundoff `u = eps(T) / 2`: the LU of an m × m matrix
+# solves with `|ΔA| ≤ 3m u |L||U|`, and `‖|L||U|‖∞ = g ‖A‖∞` with the growth `g` of the exact
+# factors (1.63 for the Poisson minor, 2.35 for `M + K`); rounding the solution adds `u`. The
+# Poisson solve adds, for a mean-free `r` as here, `(2n + 2p + 3) u` for the mass-weighted
+# mean removal, `2(n + 2) u` for SimpleSplines' projection of the right-hand side, `2u` for the
+# two shifts of the solution by a constant, and `3κ u` because the rounded `K` has `𝟙` in its
+# kernel only up to `‖K𝟙‖∞ = κ u ‖K‖∞` (κ = 0.94 in Float16, 1.5 in BigFloat). At n = 16 the
+# bounds are 57 eps(T) (Helmholtz) and 78 to 79 eps(T) (Poisson); measured are 0.54 and 0.68
+# eps(Float16), 0.46 and 2.05 eps(BigFloat). The solution of the other operator must fail the
+# same bound, and does in BigFloat by a factor of more than 1e149. In Float16 it passes, at 2.9
+# eps(Float16): `M` is O(h²) against `K` in the norm, so no rounding bound of this check
+# separates the two operators in Float16.
+@testset "1D uniform periodic spline solvers in $T take the factorisation path" for T in (
+    Float16, BigFloat)
+    n, p = 16, 3
+    b = PeriodicBSplineBasis(UniformMesh(n, (zero(T), one(T))), p)
+    q = SplineQuadrature(b)
+    r = T.(sin.(2π .* (1:n) ./ n))
+    u_T = eps(T) / 2
+    solvers = (("Poisson", PoissonSolverSpline(b), 0, 1),
+        ("Helmholtz", HelmholtzSolverSpline(b, 1, 1), 1, 1))
+    solutions = [solve(s, r) for (_, s, _, _) in solvers]
+    for (i, (name, solver, α, β)) in enumerate(solvers)
+        @testset "$name" begin
+            u = solutions[i]
+            @test eltype(u) === T
+            setprecision(BigFloat, 512) do
+                M = BigFloat.(Matrix(mass_matrix(q)))
+                K = BigFloat.(Matrix(stiffness_matrix(q)))
+                A = α * M + β * K
+                rhs_w = BigFloat.(r)
+                function growth(B)
+                    F = lu(B, NoPivot())
+                    return opnorm(abs.(F.L) * abs.(F.U), Inf) / opnorm(B, Inf)
+                end
+                if iszero(α)
+                    # The periodic deflation removes the load of the mean density.
+                    w = M * ones(BigFloat, n)
+                    rhs_w = rhs_w .- (sum(rhs_w) / sum(w)) .* w
+                    κ = norm(K * ones(BigFloat, n), Inf) / (u_T * opnorm(K, Inf))
+                    tol = (3(n - 1) * growth(A[2:end, 2:end]) + 1 + (2n + 2p + 3) +
+                           2(n + 2) + 2 + 3κ) * u_T
+                else
+                    tol = (3n * growth(A) + 1) * u_T
+                end
+                @test backward_error(A, rhs_w, BigFloat.(u)) < tol
+                if T === BigFloat
+                    @test backward_error(A, rhs_w, BigFloat.(solutions[3 - i])) >= tol
+                end
+            end
+        end
+    end
+end
+
+# The eigenvalues of a symmetric circulant band `c[1] = a`, `c[2] = c[n] = b`,
+# `c[3] = c[n - 1] = d` are `a + 2b cos(2πm/n) + 2d cos(4πm/n)`. The reference is formed in
+# BigFloat from the rounded entries. The phase is reduced modulo `n` before it is divided by `n`
+# in `T`: without the reduction, the quotient of the entries near `j = n` is close to `n` at
+# `n = 1000`, and its rounding moves an eigenvalue by about 140 units of the bound's
+# `eps(T) (|a| + 2|b| + 2|d|)`, against about 1 with it. A power of two as `n` divides exactly
+# and would hide that rounding. The bound, with `u = eps(T) / 2` and `S = |a| + 2|b| + 2|d|`:
+# the quotient `x < 2` rounds by at most `2u`, which moves `cospi(x)` by at most `2πu`; `cospi`
+# rounds by `u`, each product by `u |cⱼ|`, and the four additions of the five terms by `4u S`.
+# In all `(6 + 2π) u S ≈ 6.2 eps(T) S`, below the asserted `8 eps(T) S`.
+@testset "circulant half spectrum in $T, n = $n" for T in (Float64, Float32),
+    n in (17, 1000)
+
+    a, b, d = T(2.5), T(-0.75), T(0.125)
+    c = zeros(T, n)
+    c[1] = a
+    c[2] = c[n] = b
+    c[3] = c[n - 1] = d
+    ĉ = PoissonSolvers._circulant_half_spectrum(c)
+    @test ĉ isa Vector{T}
+    @test length(ĉ) == n ÷ 2 + 1
+    ref = [big(a) + 2 * big(b) * cospi(big(2m) / n) + 2 * big(d) * cospi(big(4m) / n)
+           for m in 0:(n ÷ 2)]
+    @test maximum(abs.(big.(ĉ) .- ref)) <= 8 * eps(T) * (abs(a) + 2 * abs(b) + 2 * abs(d))
+end
+
 @testset "2D Potential ($T)" for T in (Float64, Float32)
     Lx, Ly = one(T), one(T)
     B_per = BSplineBasis(UniformMesh(12, (zero(T), Lx)), 3, Periodic()) ⊗
@@ -937,6 +1020,9 @@ end
             n1, n2 = size(B)
             S_in = view(randn(T, 2n1, n2), 1:2:(2n1), :)
             S_out = view(zeros(T, 2n1, n2), 1:2:(2n1), :)
+            # Column blocks: contiguous views, strided like a matrix of `size(B)`.
+            C_in = view(T.(randn(n1, n2 + 2)), :, 2:(n2 + 1))
+            C_out = view(zeros(T, n1, n2 + 2), :, 2:(n2 + 1))
 
             @test @inferred(solve!(U_mat, solver, R_mat)) isa Matrix{T}
             @test @inferred(solve!(U_vec, solver, R_vec)) isa Vector{T}
@@ -944,8 +1030,11 @@ end
             @test @inferred(solve!(U_mat, solver, U_mat)) === U_mat
             @test @inferred(solve!(S_out, solver, S_in)) === S_out
             @test isapprox(S_out, solve(solver, copy(S_in)); rtol = 8 * eps(T))
+            @test @inferred(solve!(C_out, solver, C_in)) === C_out
+            @test isapprox(C_out, solve(solver, copy(C_in)); rtol = 8 * eps(T))
 
             if measured()
+                @test allocations(solve!, C_out, solver, C_in) == 0
                 @test allocations(solve!, U_mat, solver, R_mat) == 0
                 @test allocations(solve!, U_vec, solver, R_vec) == 0
                 @test allocations(solve!, v_out, solver, v_in) == 0
@@ -976,11 +1065,18 @@ end
     for b in (BSplineBasis(m, 3, Periodic()), BSplineBasis(m, 3, Dirichlet()),
         BSplineBasis(m, 3, Free()), BSplineBasis(m, 3, Neumann()))
         h = HelmholtzSolverSpline(b, T(1.0), T(0.04))
-        r = randn(T, length(h))
+        n = length(h)
+        r = T.(randn(n))
         u = similar(r)
+        # Contiguous views into longer vectors.
+        r_view = view(T.(randn(n + 2)), 2:(n + 1))
+        u_view = view(zeros(T, n + 2), 2:(n + 1))
         @test @inferred(solve!(u, h, r)) isa Vector{T}
+        @test @inferred(solve!(u_view, h, r_view)) === u_view
+        @test isapprox(u_view, solve(h, copy(r_view)); rtol = 8 * eps(T))
         if measured()
             @test allocations(solve!, u, h, r) == 0
+            @test allocations(solve!, u_view, h, r_view) == 0
         end
         @test allocations((u, s, r) -> similar(r), u, h, r) > 0
     end
