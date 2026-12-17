@@ -1169,12 +1169,9 @@ end
         # The Galerkin system K u = r, with the load of the mean density removed when periodic,
         # by its normwise backward error in wider precision.
         U = solve!(Matrix{T}(undef, n1, n2), op, R)
-        M, K = kronecker_operators(TensorProductQuadrature(B), W)
-        r = W.(vec(R))
-        if periodic
-            m1 = M * ones(W, size(M, 1))
-            r = r .- (sum(r) / sum(m1)) .* m1
-        end
+        Q = TensorProductQuadrature(B)
+        M, K = kronecker_operators(Q, W)
+        r = periodic ? project_periodic_rhs(Q, R, W) : W.(vec(R))
         u = W.(vec(U))
         @test backward_error(K, r, u) <= 64 * eps(T)
         if periodic
