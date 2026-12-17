@@ -201,7 +201,9 @@ A 2D tensor-product B-spline Galerkin solver for ``-\Delta \phi = \rho`` on `b`.
 When both axes are uniform periodic (`PeriodicBSplineBasis` on `UniformMesh`) of element type
 `Float32` or `Float64`, the stiffness operator is inverted directly by 2D `rfft` in
 ``O(N \log N)`` time. Otherwise it is inverted by 1D generalised eigendecomposition along each
-axis in ``O(N^{3/2})`` time.
+axis in ``O(N^{3/2})`` time, which needs `LinearAlgebra.eigen` for the element type: a `BigFloat`
+basis raises a `MethodError`, and a `Float16` basis gets its eigenbasis computed in `Float32` and
+rounded.
 
 [`solve!`](@ref) accepts both `AbstractMatrix` buffers of `size(b)` and flat column-major
 (axis-1-fastest) `AbstractVector` buffers of length `nbasis(b)`, supports aliased `out === rhs`,

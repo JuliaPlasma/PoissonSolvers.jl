@@ -43,7 +43,8 @@ makes it worth keeping. The record proper begins with the section below.
   takes the generalised eigendecomposition, which fails in `BigFloat` and computes in `Float32`
   for `Float16`: known issue K11.
 - **`scripts/verify_kernel_projection.jl` takes `rfft` from FFTA** and runs with
-  `--project=test`, the environment that holds FFTA.
+  `--project=test`, the environment that holds FFTA. It calls FFTA's `plan_rfft` method by
+  `invoke`, so it also runs with FFTA 0.3.2, whose method is ambiguous with FFTW's.
 - **Known issue K5 is closed.** With SimpleSplines 0.8.0, which plans its transforms through FFTW's
   own `plan_rfft` method, a `PoissonSolverSpline` on a `PeriodicBasisSpline` and a
   `PoissonSolverFFT` build and solve beside FFTA 0.3.2, in `Float32` and `Float64`.
