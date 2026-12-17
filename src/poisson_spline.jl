@@ -87,7 +87,9 @@ methods for other bases.
 determines the solution on it once a periodic constant mode is deflated. It is the condition the
 constructor checks: `PoissonSolverSpline(basis)` raises its degree-0 or its singular-stiffness
 `ArgumentError` exactly when `issolvable(basis)` is `false`. It applies equally to
-[`HelmholtzSolverSpline`](@ref) with `α == 0`; with `α > 0` that solver does not check it.
+[`HelmholtzSolverSpline`](@ref) with `α == 0`; with `α > 0` that solver does not check it. On a
+2D basis, `PoissonSolvers.SplineOperator2DEigen(basis)` raises the same errors on the same
+condition.
 
 The stiffness form needs an ``H^1``-conforming basis, so every axis must have degree ``p ≥ 1``
 (`order ≥ 2`). A basis of degree 0 is rejected, in 2D also when only one axis has degree 0.

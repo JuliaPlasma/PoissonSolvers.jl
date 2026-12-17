@@ -63,8 +63,33 @@ function _checkshape2d(arr::AbstractVector, sz::Tuple{Int, Int}, name::AbstractS
     return nothing
 end
 
-# 2D general B-spline operator inverted by 1D generalised eigendecomposition along each axis.
-# Holds two scratch matrices, so solves are allocation-free and not reentrant.
+@doc raw"""
+    SplineOperator2DEigen(b::TensorProductBasis{T, 2})
+
+The inverse of the 2D B-spline stiffness operator of ``-\Delta \phi = \rho`` on `b`, by 1D
+generalised eigendecomposition along each axis: a solver of the Galerkin system
+``\mathbb{K} \hat{u} = r`` with ``\mathbb{K} = M_2 \otimes K_1 + K_2 \otimes M_1`` under
+column-major flattening.
+
+It checks `b` as [`PoissonSolverSpline`](@ref) does and raises the same `ArgumentError` for a
+basis of degree 0 on either axis and for a singular basis; [`issolvable`](@ref) reports both
+conditions. When both axes are periodic, the constant mode is deflated: the right-hand side loses
+the load of its mean density and the solution is mean-free.
+
+Its type is `SplineOperator2DEigen{T}` for every mesh and boundary condition, a uniform periodic
+basis included, where `PoissonSolverSpline` takes the 2D `rfft` path instead; so a concrete field
+of this type holds the operator of any basis of element type `T`. The eigendecomposition is
+computed in `T`, which needs `LinearAlgebra.eigen` for the element type: a `BigFloat` basis raises
+a `MethodError`, and a `Float16` basis gets its eigenbasis computed in `Float32` and rounded.
+
+[`solve!`](@ref)`(out, op, rhs)` accepts `AbstractMatrix` buffers of `size(op)` and flat
+column-major (axis-1-fastest) `AbstractVector` buffers of length `prod(size(op))`, supports
+aliased `out === rhs`, returns `out`, and allocates zero bytes on preallocated `Float32` and
+`Float64` `Matrix` and `Vector` buffers. It checks the element types and the shapes before it
+writes, with the messages of `PoissonSolverSpline`. A callable right-hand side has no method:
+the operator holds no quadrature to sample it. The operator holds two scratch matrices, so
+it is not reentrant across tasks: give each task its own operator. It works on host memory only.
+"""
 struct SplineOperator2DEigen{DT}
     V1::Matrix{DT}
     V2::Matrix{DT}
@@ -72,6 +97,15 @@ struct SplineOperator2DEigen{DT}
     W1::Matrix{DT}
     W2::Matrix{DT}
 end
+
+function SplineOperator2DEigen(b::TensorProductBasis{DT, 2}) where {DT}
+    deflate = _checkbasis2d(b)
+    q = TensorProductQuadrature(b)
+    return _build_eigen_operator_2d(q, zero(DT), one(DT), deflate)
+end
+
+Base.eltype(::Type{<:SplineOperator2DEigen{DT}}) where {DT} = DT
+Base.size(op::SplineOperator2DEigen) = (size(op.V1, 1), size(op.V2, 1))
 
 function _build_spline_operator_2d(
         q::TensorProductQuadrature{DT, 2}, α::DT, β::DT, deflate::Bool) where {DT}
@@ -117,39 +151,50 @@ function _build_spline_operator_2d(
 
         return SpectralOperator(inv_eig, (n1, n2))
     else
-        M1 = Matrix{DT}(mass_matrix(q1))
-        K1 = Matrix{DT}(stiffness_matrix(q1))
-        M2 = Matrix{DT}(mass_matrix(q2))
-        K2 = Matrix{DT}(stiffness_matrix(q2))
-
-        F1 = eigen(Symmetric(K1), Symmetric(M1))
-        F2 = eigen(Symmetric(K2), Symmetric(M2))
-
-        λ1 = F1.values
-        λ2 = F2.values
-        # Pin the zero eigenvalue on any axis that reproduces constants so round-off (e.g.
-        # tiny negative values in Float32 graded periodic solves) does not corrupt mode 1.
-        if polynomial_reproduction(b1) >= 0
-            λ1[1] = zero(DT)
-        end
-        if polynomial_reproduction(b2) >= 0
-            λ2[1] = zero(DT)
-        end
-
-        inv_eig = Matrix{DT}(undef, n1, n2)
-        for j in 1:n2, i in 1:n1
-
-            if deflate && i == 1 && j == 1
-                inv_eig[1, 1] = zero(DT)
-            else
-                inv_eig[i, j] = inv(α + β * (λ1[i] + λ2[j]))
-            end
-        end
-
-        W1 = Matrix{DT}(undef, n1, n2)
-        W2 = Matrix{DT}(undef, n1, n2)
-        return SplineOperator2DEigen{DT}(F1.vectors, F2.vectors, inv_eig, W1, W2)
+        return _build_eigen_operator_2d(q, α, β, deflate)
     end
+end
+
+# The operator `α M + β K` of any 2D basis, inverted mode by mode in the generalised eigenbases of
+# the two axes, with mode (1, 1) set to zero when `deflate`.
+function _build_eigen_operator_2d(
+        q::TensorProductQuadrature{DT, 2}, α::DT, β::DT, deflate::Bool) where {DT}
+    b1, b2 = bases(basis(q))
+    q1, q2 = quadratures(q)
+    n1, n2 = size(basis(q))
+
+    M1 = Matrix{DT}(mass_matrix(q1))
+    K1 = Matrix{DT}(stiffness_matrix(q1))
+    M2 = Matrix{DT}(mass_matrix(q2))
+    K2 = Matrix{DT}(stiffness_matrix(q2))
+
+    F1 = eigen(Symmetric(K1), Symmetric(M1))
+    F2 = eigen(Symmetric(K2), Symmetric(M2))
+
+    λ1 = F1.values
+    λ2 = F2.values
+    # Pin the zero eigenvalue on any axis that reproduces constants so round-off (e.g.
+    # tiny negative values in Float32 graded periodic solves) does not corrupt mode 1.
+    if polynomial_reproduction(b1) >= 0
+        λ1[1] = zero(DT)
+    end
+    if polynomial_reproduction(b2) >= 0
+        λ2[1] = zero(DT)
+    end
+
+    inv_eig = Matrix{DT}(undef, n1, n2)
+    for j in 1:n2, i in 1:n1
+
+        if deflate && i == 1 && j == 1
+            inv_eig[1, 1] = zero(DT)
+        else
+            inv_eig[i, j] = inv(α + β * (λ1[i] + λ2[j]))
+        end
+    end
+
+    W1 = Matrix{DT}(undef, n1, n2)
+    W2 = Matrix{DT}(undef, n1, n2)
+    return SplineOperator2DEigen{DT}(F1.vectors, F2.vectors, inv_eig, W1, W2)
 end
 
 function _apply_operator_2d!(out::AbstractVecOrMat, op::SpectralOperator,
@@ -191,6 +236,11 @@ function _solve_2d!(result::AbstractVecOrMat, sz::Tuple{Int, Int}, op,
     _checkshape2d(result, sz, "result")
     _checkshape2d(rhs, sz, "right-hand side")
     return _apply_operator_2d!(result, op, rhs)
+end
+
+function solve!(out::AbstractVecOrMat, op::SplineOperator2DEigen, rhs::AbstractVecOrMat)
+    checkeltype(out, op, rhs)
+    return _solve_2d!(out, size(op), op, rhs)
 end
 
 @doc raw"""

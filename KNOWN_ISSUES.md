@@ -58,9 +58,10 @@
 - **location:** `src/poisson_spline_2d.jl` `op::SpectralOperator,`
 - **evidence:** `solve(s, fill(floatmax(T) / 2, size(s)))` returns non-finite (`NaN`/`Inf`)
   entries in both `Float64` and `Float32` on both the 2D `rfft` and 2D eigendecomposition paths
-  (for both `PoissonSolverSpline` and `HelmholtzSolverSpline`), because `rfft` and the matrix
-  products in `_apply_operator_2d!` sum `n1 * n2` entries past `floatmax(T)`. Rescaling the
-  right-hand side before `solve!` avoids the overflow.
+  (for both `PoissonSolverSpline` and `HelmholtzSolverSpline`, and for `SplineOperator2DEigen`,
+  which is the same eigendecomposition path), because `rfft` and the matrix products in
+  `_apply_operator_2d!` sum `n1 * n2` entries past `floatmax(T)`. Rescaling the right-hand side
+  before `solve!` avoids the overflow.
 - **kind:** found late
 - **found:** 2026-11-30
 
@@ -74,8 +75,11 @@
   (zero(T), one(T))), 2)` in both axes: in `BigFloat` both solvers raise `MethodError: no method
   matching eigen!(::Symmetric{BigFloat, Matrix{BigFloat}}, ::Symmetric{BigFloat,
   Matrix{BigFloat}})`; in `Float16` both build and solve into `Float16`, but `eigen` returns
-  `Float32` eigenvalues, so the eigenbasis is computed in `Float32` and rounded. The 1D solvers of
-  both types take the factorisation path and solve in their own type.
+  `Float32` eigenvalues, so the eigenbasis is computed in `Float32` and rounded. The public
+  `SplineOperator2DEigen` is the same eigendecomposition path, on every basis: its constructor
+  raises the same `MethodError` in `BigFloat`, and in `Float16` it gives the same solution as
+  `PoissonSolverSpline`, bit for bit. The 1D solvers of both types take the factorisation path and
+  solve in their own type.
 - **kind:** defect
 - **found:** the requirement "A spline solver of an element type FFTW lacks takes the
   factorisation path", which leaves the 2D solvers of these types out; 2026-12-15
@@ -89,4 +93,22 @@
   assignment, `T.(randn(…))`, as three other draws of the file do. All 12 draws are on `main`
   at 0.10.3.
 - **kind:** found late
+- **found:** 2026-12-17
+
+### K13 · The 2D spline solvers' docstrings and the overview page promise zero allocations, which a `Float16` solve does not meet.
+
+- **location:** `src/poisson_spline_2d.jl` `and allocates zero bytes on preallocated arrays.`
+- **evidence:** the docstrings of the 2D `PoissonSolverSpline` and of the 2D
+  `HelmholtzSolverSpline` (`src/helmholtz_spline.jl`
+  `preallocated arrays. Because the solver holds internal scratch buffers`) say that `solve!`
+  allocates zero bytes on preallocated arrays, and the 2D section of the overview page
+  (`docs/src/poisson.md` `with zero allocations on preallocated arrays.`) says the same of
+  `solve!` and `update!`. With
+  `b = BSplineBasis(UniformMesh(8, (zero(T), one(T))), 2, bc)` for `bc` periodic and Dirichlet,
+  a warm solver `p` on `b ⊗ b`, and the garbage collector off, `@allocated solve!(U, p, R)` on
+  `Matrix` and flat `Vector` buffers gives 32 B for `T = Float16` and 0 B for `Float32` and
+  `Float64`, for both solvers; a `Float16` solver takes the eigendecomposition path on both
+  bases. The fix limits the promise to `Float32` and `Float64` in the two docstrings and on the
+  overview page, as the docstring of `SplineOperator2DEigen` does.
+- **kind:** docs
 - **found:** 2026-12-17

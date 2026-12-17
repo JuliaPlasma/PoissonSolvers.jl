@@ -12,6 +12,24 @@ the tags. That gap is deliberate, and is named rather than
 reconstructed, because a changelog assembled after the fact loses exactly the reasoning that
 makes it worth keeping. The record proper begins with the section below.
 
+## [Unreleased]
+
+### New Features
+
+- **`SplineOperator2DEigen` is public, with a constructor from a 2D basis and its own
+  `solve!`.** `SplineOperator2DEigen(b::TensorProductBasis{T, 2})` builds the inverse of the 2D
+  stiffness operator of `-Δφ = ρ` by 1D generalised eigendecomposition, with the basis checks,
+  the error messages and the deflation of `PoissonSolverSpline`. Its type is
+  `SplineOperator2DEigen{T}` for every mesh, a uniform periodic basis included, so a caller can
+  hold it in a concrete field without a type parameter for the mesh, which the type of
+  `PoissonSolverSpline` carries. `solve!(out, op, rhs)` checks the element types and the shapes
+  as the 2D `PoissonSolverSpline` does, takes `Matrix` and flat column-major `Vector` buffers
+  and `out === rhs`, and allocates zero bytes in `Float32` and `Float64`; on a basis where
+  `PoissonSolverSpline` takes the eigen path, the two give bit-identical results. `size` and
+  `eltype` answer for the operator. It is declared `public`, not exported: call it as
+  `PoissonSolvers.SplineOperator2DEigen`. The results of `PoissonSolverSpline` and
+  `HelmholtzSolverSpline` do not change: both build their eigen operator through the same code.
+
 ## [0.11.0] — 2026-12-17
 
 ### Breaking Changes
