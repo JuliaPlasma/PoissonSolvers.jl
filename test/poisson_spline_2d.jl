@@ -780,31 +780,57 @@ end
 end
 
 # FFTW transforms only Float32 and Float64, so a uniform periodic basis of another element type
-# takes the factorisation path. The backward error is evaluated with 512-bit BigFloat
-# arithmetic, twice the default precision of BigFloat; the bound is that of the 1D Helmholtz
-# testsets above, in the solver's own `eps(T)`.
+# takes the factorisation path, SimpleSplines' unpivoted cyclic banded LU. The backward error is
+# evaluated with 512-bit BigFloat arithmetic, twice the default precision of BigFloat. The
+# bound, first order in the solver's unit roundoff `u = eps(T) / 2`: the LU of an m × m matrix
+# solves with `|ΔA| ≤ 3m u |L||U|`, and `‖|L||U|‖∞ = g ‖A‖∞` with the growth `g` of the exact
+# factors (1.63 for the Poisson minor, 2.35 for `M + K`); rounding the solution adds `u`. The
+# Poisson solve adds, for a mean-free `r` as here, `(2n + 2p + 3) u` for the mass-weighted
+# mean removal, `2(n + 2) u` for SimpleSplines' projection of the right-hand side, `2u` for the
+# two shifts of the solution by a constant, and `3κ u` because the rounded `K` has `𝟙` in its
+# kernel only up to `‖K𝟙‖∞ = κ u ‖K‖∞` (κ = 0.94 in Float16, 1.5 in BigFloat). At n = 16 the
+# bounds are 57 eps(T) (Helmholtz) and 78 to 79 eps(T) (Poisson); measured are 0.54 and 0.68
+# eps(Float16), 0.46 and 2.05 eps(BigFloat). The solution of the other operator must fail the
+# same bound, and does in BigFloat by a factor of more than 1e149. In Float16 it passes, at 2.9
+# eps(Float16): `M` is O(h²) against `K` in the norm, so no rounding bound of this check
+# separates the two operators in Float16.
 @testset "1D uniform periodic spline solvers in $T take the factorisation path" for T in (
     Float16, BigFloat)
-    n = 16
-    b = PeriodicBSplineBasis(UniformMesh(n, (zero(T), one(T))), 3)
+    n, p = 16, 3
+    b = PeriodicBSplineBasis(UniformMesh(n, (zero(T), one(T))), p)
     q = SplineQuadrature(b)
     r = T.(sin.(2π .* (1:n) ./ n))
-    tol = 100 * eps(T)
-    for (name, solver, α, β) in (("Poisson", PoissonSolverSpline(b), 0, 1),
+    u_T = eps(T) / 2
+    solvers = (("Poisson", PoissonSolverSpline(b), 0, 1),
         ("Helmholtz", HelmholtzSolverSpline(b, 1, 1), 1, 1))
+    solutions = [solve(s, r) for (_, s, _, _) in solvers]
+    for (i, (name, solver, α, β)) in enumerate(solvers)
         @testset "$name" begin
-            u = solve(solver, r)
+            u = solutions[i]
             @test eltype(u) === T
             setprecision(BigFloat, 512) do
                 M = BigFloat.(Matrix(mass_matrix(q)))
                 K = BigFloat.(Matrix(stiffness_matrix(q)))
+                A = α * M + β * K
                 rhs_w = BigFloat.(r)
+                function growth(B)
+                    F = lu(B, NoPivot())
+                    return opnorm(abs.(F.L) * abs.(F.U), Inf) / opnorm(B, Inf)
+                end
                 if iszero(α)
                     # The periodic deflation removes the load of the mean density.
                     w = M * ones(BigFloat, n)
                     rhs_w = rhs_w .- (sum(rhs_w) / sum(w)) .* w
+                    κ = norm(K * ones(BigFloat, n), Inf) / (u_T * opnorm(K, Inf))
+                    tol = (3(n - 1) * growth(A[2:end, 2:end]) + 1 + (2n + 2p + 3) +
+                           2(n + 2) + 2 + 3κ) * u_T
+                else
+                    tol = (3n * growth(A) + 1) * u_T
                 end
-                @test backward_error(α * M + β * K, rhs_w, BigFloat.(u)) < tol
+                @test backward_error(A, rhs_w, BigFloat.(u)) < tol
+                if T === BigFloat
+                    @test backward_error(A, rhs_w, BigFloat.(solutions[3 - i])) >= tol
+                end
             end
         end
     end

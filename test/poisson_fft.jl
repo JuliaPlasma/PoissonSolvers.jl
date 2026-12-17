@@ -1,3 +1,4 @@
+using LinearAlgebra: mul!, norm
 using PoissonSolvers
 using PoissonSolvers: nearest_index, nearest_indices
 using Random
@@ -28,10 +29,29 @@ Random.seed!(1234)
         @test sum(φ) / length(φ) ≈ 0 atol=1e-12
 
         # A source with a nonzero mean: the constant has the factor zero, so it leaves the
-        # solution unchanged and mean-free.
+        # solution unchanged and mean-free. The bounds, first order in eps(): a transform of
+        # length n rounds by at most about 3.4 log2(n) eps() ‖x‖₂ (the radix-2 bound), and the
+        # symbol is at most (L/2π)². The inverse transform of a spectrum whose m = 0 entry is
+        # exactly zero has a mean of at most 3.4 log2(n) eps() max|φ₁|, and the pairwise sum
+        # of the test adds 0.5 log2(n) eps() max|φ₁|. φ₁ - φ is the rounding of two solves,
+        # (L/2π)² (6.8 log2(n) + 0.5) eps() (‖f‖₂ + ‖1 + f‖₂), plus the rounding of 1 + f,
+        # which the zero factor of the constant does not remove: (L/2π)² eps()/2 ‖1 + f‖₂.
+        # Measured: the means are 1.8e-17 and 3.0e-18 against 5.3e-15, and ‖φ₁ - φ‖₂ is
+        # 9.5e-19 and 3.5e-16 against 1.2e-13 and 6.6e-13. A mutant with the factor (L/2π)² at
+        # m = 0 must fail both bounds: its means are 0.025 and 4, its differences 0.20 and 32.
+        n, L = length(xs), domain[end] - domain[begin]
+        mean_bound(ψ₁) = 4 * log2(n) * eps() * maximum(abs, ψ₁)
+        diff_bound = 8 * log2(n) * eps() * (L / 2π)^2 * (norm(f.(xs)) + norm(1 .+ f.(xs)))
         φ₁ = solve(solver, x -> 1 + f(x))
-        @test φ₁ ≈ φ
-        @test sum(φ₁) / length(φ₁) ≈ 0 atol=1e-12
+        @test norm(φ₁ - φ) <= diff_bound
+        @test abs(sum(φ₁) / n) <= mean_bound(φ₁)
+
+        σ = [m == 0 ? (L / 2π)^2 : (L / (2π * m))^2 for m in 0:(n ÷ 2)]
+        mutant = SpectralOperator(σ, (n,))
+        ψ = mul!(similar(φ), mutant, f.(xs))
+        ψ₁ = mul!(similar(φ), mutant, 1 .+ f.(xs))
+        @test norm(ψ₁ - ψ) > diff_bound
+        @test abs(sum(ψ₁) / n) > mean_bound(ψ₁)
     end
 end
 
