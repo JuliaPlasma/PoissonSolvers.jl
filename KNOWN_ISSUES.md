@@ -58,9 +58,10 @@
 - **location:** `src/poisson_spline_2d.jl` `op::SpectralOperator,`
 - **evidence:** `solve(s, fill(floatmax(T) / 2, size(s)))` returns non-finite (`NaN`/`Inf`)
   entries in both `Float64` and `Float32` on both the 2D `rfft` and 2D eigendecomposition paths
-  (for both `PoissonSolverSpline` and `HelmholtzSolverSpline`), because `rfft` and the matrix
-  products in `_apply_operator_2d!` sum `n1 * n2` entries past `floatmax(T)`. Rescaling the
-  right-hand side before `solve!` avoids the overflow.
+  (for both `PoissonSolverSpline` and `HelmholtzSolverSpline`, and for `SplineOperator2DEigen`,
+  which is the same eigendecomposition path), because `rfft` and the matrix products in
+  `_apply_operator_2d!` sum `n1 * n2` entries past `floatmax(T)`. Rescaling the right-hand side
+  before `solve!` avoids the overflow.
 - **kind:** found late
 - **found:** 2026-11-30
 
@@ -74,8 +75,11 @@
   (zero(T), one(T))), 2)` in both axes: in `BigFloat` both solvers raise `MethodError: no method
   matching eigen!(::Symmetric{BigFloat, Matrix{BigFloat}}, ::Symmetric{BigFloat,
   Matrix{BigFloat}})`; in `Float16` both build and solve into `Float16`, but `eigen` returns
-  `Float32` eigenvalues, so the eigenbasis is computed in `Float32` and rounded. The 1D solvers of
-  both types take the factorisation path and solve in their own type.
+  `Float32` eigenvalues, so the eigenbasis is computed in `Float32` and rounded. The public
+  `SplineOperator2DEigen` is the same eigendecomposition path, on every basis: its constructor
+  raises the same `MethodError` in `BigFloat`, and in `Float16` it gives the same solution as
+  `PoissonSolverSpline`, bit for bit. The 1D solvers of both types take the factorisation path and
+  solve in their own type.
 - **kind:** defect
 - **found:** the requirement "A spline solver of an element type FFTW lacks takes the
   factorisation path", which leaves the 2D solvers of these types out; 2026-12-15
