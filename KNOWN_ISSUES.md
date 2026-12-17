@@ -95,18 +95,20 @@
 - **kind:** found late
 - **found:** 2026-12-17
 
-### K13 · The 2D spline solvers' docstrings promise zero allocations, which a `Float16` solve does not meet.
+### K13 · The 2D spline solvers' docstrings and the overview page promise zero allocations, which a `Float16` solve does not meet.
 
 - **location:** `src/poisson_spline_2d.jl` `and allocates zero bytes on preallocated arrays.`
 - **evidence:** the docstrings of the 2D `PoissonSolverSpline` and of the 2D
   `HelmholtzSolverSpline` (`src/helmholtz_spline.jl`
   `preallocated arrays. Because the solver holds internal scratch buffers`) say that `solve!`
-  allocates zero bytes on preallocated arrays. With
+  allocates zero bytes on preallocated arrays, and the 2D section of the overview page
+  (`docs/src/poisson.md` `with zero allocations on preallocated arrays.`) says the same of
+  `solve!` and `update!`. With
   `b = BSplineBasis(UniformMesh(8, (zero(T), one(T))), 2, bc)` for `bc` periodic and Dirichlet,
   a warm solver `p` on `b ⊗ b`, and the garbage collector off, `@allocated solve!(U, p, R)` on
   `Matrix` and flat `Vector` buffers gives 32 B for `T = Float16` and 0 B for `Float32` and
   `Float64`, for both solvers; a `Float16` solver takes the eigendecomposition path on both
-  bases. The fix limits the promise to `Float32` and `Float64`, as the docstring of
-  `SplineOperator2DEigen` does.
+  bases. The fix limits the promise to `Float32` and `Float64` in the two docstrings and on the
+  overview page, as the docstring of `SplineOperator2DEigen` does.
 - **kind:** docs
 - **found:** 2026-12-17
