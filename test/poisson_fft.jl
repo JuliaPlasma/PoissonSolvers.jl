@@ -138,7 +138,7 @@ allocations(f::F, a::A, b::B, c::C) where {F, A, B, C} = (f(a, b, c); @allocated
     @test allocations(x -> similar(ρ), 0.3) > 0
 end
 
-@testset "a solve into contiguous views allocates nothing, $T" for T in (Float64, Float32)
+@testset "a solve into views allocates nothing, $T" for T in (Float64, Float32)
     solver = PoissonSolverFFT(FFTWBasis(T.((0.0, 1.0)), 64))
     n = length(solver)
     ρ = view(T.(randn(n + 2)), 2:(n + 1))
@@ -146,9 +146,16 @@ end
     @test @inferred(solve!(φ, solver, ρ)) === φ
     @test isapprox(φ, solve(solver, copy(ρ)); rtol = 8 * eps(T))
 
+    # Views with a stride of 2, which the operator copies through its scratch.
+    ρ₂ = view(T.(randn(2n)), 1:2:(2n))
+    φ₂ = view(zeros(T, 2n), 1:2:(2n))
+    @test @inferred(solve!(φ₂, solver, ρ₂)) === φ₂
+    @test isapprox(φ₂, solve(solver, copy(ρ₂)); rtol = 8 * eps(T))
+
     # Skipped where a run instruments coverage.
     if Base.JLOptions().code_coverage == 0
         @test allocations(solve!, φ, solver, ρ) == 0
+        @test allocations(solve!, φ₂, solver, ρ₂) == 0
     end
 end
 

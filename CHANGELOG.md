@@ -24,6 +24,20 @@ makes it worth keeping. The record proper begins with the section below.
   must change; `solver isa PoissonSolverFFT` and `PoissonSolverFFT{DT}` still match. `solve!`
   checks its arguments as before and computes the same mean-free solution, with zero
   allocations on a vector of grid values or a view of one.
+- **`solve!` of the 1D uniform periodic `HelmholtzSolverSpline` and of the 2D uniform periodic
+  `PoissonSolverSpline` and `HelmholtzSolverSpline` raises an `ArgumentError` for an array that
+  is not an `Array`.** On 0.10.3 these solvers accepted an array of another array type, such as
+  a GPU array (checked with a `JLArray`), by copying it through a host buffer. They now apply
+  SimpleSplines' `SpectralOperator`, which refuses an array that is not of the operator's array
+  type. A caller that passes such an array must copy it to an `Array` first. The FFT solver and
+  the 1D `PoissonSolverSpline` did not accept such arrays on 0.10.3 either. No test covered the
+  old behaviour.
+
+### New Features
+
+- **`solve!` of `PoissonSolverFFT` accepts a view with a non-unit stride, without allocating.**
+  On 0.10.3 it raised `ArgumentError: FFTW plan applied to wrong-strides array`. A testset
+  covers it.
 
 ### Changed
 
@@ -33,9 +47,15 @@ makes it worth keeping. The record proper begins with the section below.
   stiffness factor of the constant mode stays exactly zero, so a small `α / β` keeps its positive
   constant mode, and the `m = 0` factor of the FFT solver stays zero. The symbols of the spline
   solvers are the cosine sums of the first column of the circulant mass and stiffness matrices,
-  in place of their FFT, so their last bits can differ. The SimpleSplines floor rises to 0.8.0,
-  the release whose `SpectralOperator` applies to a contiguous view without allocating, so that
-  `solve!` into such a view allocates nothing.
+  in place of their FFT, so some results move in the last bits, and more for a Helmholtz solve.
+  Against 0.10.3, in `Float32` and `Float64` on 86 fixed problems, the FFT solver and the 1D
+  `PoissonSolverSpline` are bitwise unchanged; the 2D uniform periodic Poisson and Helmholtz
+  solutions move by up to 5 eps, and the 1D uniform periodic Helmholtz solutions by up to 53 eps
+  (degree 2, n = 63 and 64), normwise in units of eps(T)·max|u|. Both versions have the same
+  forward error against a 256-bit solve of the same matrices: the difference is the rounding of
+  the symbol, amplified by the condition number of the system, not a loss of accuracy. The
+  SimpleSplines floor rises to 0.8.0, the release whose `SpectralOperator` applies to a
+  contiguous view without allocating, so that `solve!` into such a view allocates nothing.
 - **A 1D `PoissonSolverSpline` or `HelmholtzSolverSpline` on a uniform periodic basis in
   `Float16` or `BigFloat` builds and solves in that type.** It takes the factorisation path that
   SimpleSplines chooses for the type. Before, both raised an error inside SimpleSplines 0.6's
@@ -45,9 +65,11 @@ makes it worth keeping. The record proper begins with the section below.
 - **`scripts/verify_kernel_projection.jl` takes `rfft` from FFTA** and runs with
   `--project=test`, the environment that holds FFTA. It calls FFTA's `plan_rfft` method by
   `invoke`, so it also runs with FFTA 0.3.2, whose method is ambiguous with FFTW's.
-- **Known issue K5 is closed.** With SimpleSplines 0.8.0, which plans its transforms through FFTW's
-  own `plan_rfft` method, a `PoissonSolverSpline` on a `PeriodicBasisSpline` and a
-  `PoissonSolverFFT` build and solve beside FFTA 0.3.2, in `Float32` and `Float64`.
+- **Known issue K5 leaves `KNOWN_ISSUES.md`: it no longer reproduces.** The fix is upstream,
+  SimpleSplines.jl PR #43 (JuliaDEC/SimpleSplines.jl). A 1D `PoissonSolverSpline`, a 1D
+  `HelmholtzSolverSpline` and a `PoissonSolverFFT` build and solve beside FFTA 0.3.2, in
+  `Float32` and `Float64`, also on 0.10.3 with SimpleSplines 0.6.6, so K5 was already stale
+  before this change.
 
 ## [0.10.3] — 2026-12-16
 

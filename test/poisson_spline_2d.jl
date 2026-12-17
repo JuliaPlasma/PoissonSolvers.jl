@@ -816,7 +816,10 @@ end
 # in `T`: without the reduction, the quotient of the entries near `j = n` is close to `n` at
 # `n = 1000`, and its rounding moves an eigenvalue by about 140 units of the bound's
 # `eps(T) (|a| + 2|b| + 2|d|)`, against about 1 with it. A power of two as `n` divides exactly
-# and would hide that rounding.
+# and would hide that rounding. The bound, with `u = eps(T) / 2` and `S = |a| + 2|b| + 2|d|`:
+# the quotient `x < 2` rounds by at most `2u`, which moves `cospi(x)` by at most `2πu`; `cospi`
+# rounds by `u`, each product by `u |cⱼ|`, and the four additions of the five terms by `4u S`.
+# In all `(6 + 2π) u S ≈ 6.2 eps(T) S`, below the asserted `8 eps(T) S`.
 @testset "circulant half spectrum in $T, n = $n" for T in (Float64, Float32),
     n in (17, 1000)
 
