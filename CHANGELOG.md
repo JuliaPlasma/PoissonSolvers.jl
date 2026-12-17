@@ -12,6 +12,17 @@ the tags. That gap is deliberate, and is named rather than
 reconstructed, because a changelog assembled after the fact loses exactly the reasoning that
 makes it worth keeping. The record proper begins with the section below.
 
+## [Unreleased]
+
+### Breaking Changes
+
+- **SimpleSplines 0.8 is no longer supported** (`SimpleSplines = "0.9"`, from `"0.8.0"`). An
+  environment that pins SimpleSplines 0.8 cannot install this version. No name or method of
+  PoissonSolvers changes: its code uses none of the names that SimpleSplines 0.9 removes, such
+  as `grid`, `Basis`, the lazy derivative `b'`, or `size` and `length` on a 1D basis. Results do
+  not change: the full test suite passes without a change to a test. A caller that uses those
+  names of SimpleSplines in its own code follows the SimpleSplines 0.9 release notes.
+
 ## [0.11.1] — 2026-12-17
 
 ### New Features
