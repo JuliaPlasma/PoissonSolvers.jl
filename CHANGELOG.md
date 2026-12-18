@@ -17,8 +17,8 @@ makes it worth keeping. The record proper begins with the section below.
 ### Bug Fixes
 
 - The test "the function path reduces to the load vector" compares the solve from an offset
-  view with the solve from the vector to `rtol = 8eps`, in place of `==`. On Julia nightly two
-  entries differed by one ulp, and the test failed. No source code changes.
+  view with the solve from the vector to `rtol = 8 * eps(Float64)`, in place of `==`. On Julia
+  nightly two entries differed by one ulp, and the test failed. No source code changes.
 
 ## [0.12.0] — 2026-12-18
 
