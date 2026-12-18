@@ -117,9 +117,10 @@ _isconforming(b) = all(≥(1), degree(b))
         "needs. Use degree p ≥ 1 (order ≥ 2) on every axis."))
 end
 
-# The error names the cause: the factorisation further down rejects a singular stiffness
-# matrix, but reports it against the mass matrix and the quadrature order, neither of which is
-# what went wrong.
+# The error names the cause. Without it, the basis and round-off decide what the factorisation
+# further down does with a singular stiffness matrix: on some bases its Cholesky completes and
+# `solve!` returns a meaningless result with no error; on others it breaks down and is reported
+# against the mass matrix and the quadrature, neither of which is what went wrong.
 function checkbasis(b::AbstractBSplineBasis)
     _isconforming(b) || _throw_degree_zero()
     issolvable(b) || throw(ArgumentError(
