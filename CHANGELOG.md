@@ -12,6 +12,16 @@ the tags. That gap is deliberate, and is named rather than
 reconstructed, because a changelog assembled after the fact loses exactly the reasoning that
 makes it worth keeping. The record proper begins with the section below.
 
+## [Unreleased]
+
+### Bug Fixes
+
+- The test "the function path reduces to the load vector" compares the solve from an offset
+  view with the solve from the vector to `rtol = 8 * eps(Float64)`, in place of `==`. The
+  periodic solve deflates the right-hand side with `sum(rhs)`, and the order of that sum may
+  differ between a view and a `Vector`, so the two results can differ by rounding alone. On
+  Julia nightly two entries differed by one ulp, and the test failed. No source code changes.
+
 ## [0.12.0] — 2026-12-18
 
 ### Breaking Changes

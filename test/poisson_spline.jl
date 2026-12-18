@@ -295,11 +295,13 @@ end
         @test solve(solver, f) == solve!(similar(lv), solver, lv)
         @test solve!(similar(lv), solver, f) == solve!(similar(lv), solver, lv)
 
-        # A contiguous view at an offset is a valid right-hand side too.
+        # A contiguous view at an offset is a valid right-hand side too. The periodic deflation
+        # sums the right-hand side, and the order of that sum may differ between a view and a
+        # `Vector`, so the two solves agree to a few ulp in norm rather than bitwise.
         wider = zeros(length(lv) + 1)
         wider[2:end] .= lv
-        @test solve!(similar(lv), solver, view(wider, 2:length(wider))) ==
-              solve!(similar(lv), solver, lv)
+        @test isapprox(solve!(similar(lv), solver, view(wider, 2:length(wider))),
+            solve!(similar(lv), solver, lv); rtol = 8 * eps(Float64))
     end
 end
 
