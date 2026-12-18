@@ -295,11 +295,12 @@ end
         @test solve(solver, f) == solve!(similar(lv), solver, lv)
         @test solve!(similar(lv), solver, f) == solve!(similar(lv), solver, lv)
 
-        # A contiguous view at an offset is a valid right-hand side too.
+        # A contiguous view at an offset is a valid right-hand side too. The two solves may
+        # round differently by a few ulp, as on Julia nightly.
         wider = zeros(length(lv) + 1)
         wider[2:end] .= lv
-        @test solve!(similar(lv), solver, view(wider, 2:length(wider))) ==
-              solve!(similar(lv), solver, lv)
+        @test isapprox(solve!(similar(lv), solver, view(wider, 2:length(wider))),
+            solve!(similar(lv), solver, lv); rtol = 8 * eps(Float64))
     end
 end
 
