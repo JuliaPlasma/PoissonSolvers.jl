@@ -231,7 +231,10 @@ end
         (0.0, 1.0), 5, 3)
 
     # A basis that represents the constants has a singular stiffness matrix, and the solver says
-    # so itself rather than letting the factorisation report it against the mass matrix.
+    # so itself. Without the check, round-off decides what the factorisation does: on these two
+    # bases the banded Cholesky completes, and `solve!` returns entries of order 1e15 to 1e16
+    # with no error; on others it breaks down, and SimpleSplines reports it against the mass
+    # matrix.
     mesh = UniformMesh(32, (0.0, 1.0))
     @test_throws r"^ArgumentError: the stiffness matrix of this basis is singular: the basis represents the constants" PoissonSolverSpline(
         BSplineBasis(mesh, 4))

@@ -14,14 +14,6 @@ makes it worth keeping. The record proper begins with the section below.
 
 ## [Unreleased]
 
-### Changed
-
-- The eight `@test_throws` of the testset "rejected input" in `test/poisson_spline.jl` match
-  the message of the check they test, with an anchored pattern, in place of the exception type
-  alone. A `DimensionMismatch` from a transform or a broadcast, or an `ArgumentError` from
-  another guard, no longer passes them. The length checks are pinned with the lengths they
-  report, and the periodic-basis check with the degree it names. No source code changes.
-
 ### Bug Fixes
 
 - The test "the function path reduces to the load vector" compares the solve from an offset
@@ -29,6 +21,14 @@ makes it worth keeping. The record proper begins with the section below.
   periodic solve deflates the right-hand side with `sum(rhs)`, and the order of that sum may
   differ between a view and a `Vector`, so the two results can differ by rounding alone. On
   Julia nightly two entries differed by one ulp, and the test failed. No source code changes.
+
+### Changed
+
+- The eight `@test_throws` of the testset "rejected input" in `test/poisson_spline.jl` match
+  the message of the check they test, with an anchored pattern, in place of the exception type
+  alone. A `DimensionMismatch` from a transform or a broadcast, or an `ArgumentError` from
+  another guard, no longer passes them. The length checks are pinned with the lengths they
+  report, and the periodic-basis check with the degree it names. No source code changes.
 
 ## [0.12.0] — 2026-12-18
 
