@@ -202,7 +202,8 @@ end
 
 @testset "rejected input" begin
     solver = PoissonSolverSpline(PeriodicBasisSpline((0.0, 1.0), 5, 32))
-    @test_throws DimensionMismatch solve!(zeros(8), solver, rand(32))
+    @test_throws r"^DimensionMismatch: the solver has 32 degrees of freedom, but the right-hand side has 32 and the result 8$" solve!(
+        zeros(8), solver, rand(32))
 
     # The two backends fail differently without the length check, so both are pinned. A periodic
     # solve reaches planned transforms, which reject a wrong length themselves; a Dirichlet one
@@ -210,22 +211,35 @@ end
     # returns an answer for it. The check is all that stands between a caller and that.
     dirichlet = PoissonSolverSpline(DirichletBasisSpline((0.0, 1.0), 5, 32))
     n = length(dirichlet)
-    @test_throws DimensionMismatch solve!(zeros(n), dirichlet, rand(8))
-    @test_throws DimensionMismatch solve!(zeros(8), dirichlet, rand(n))
+    @test_throws Regex("^DimensionMismatch: the solver has $n degrees of freedom, but the " *
+                       "right-hand side has 8 and the result $n\$") solve!(
+        zeros(n), dirichlet, rand(8))
+    @test_throws Regex("^DimensionMismatch: the solver has $n degrees of freedom, but the " *
+                       "right-hand side has $n and the result 8\$") solve!(
+        zeros(8), dirichlet, rand(n))
 
     # A contiguous view at an offset reaches the same check as a plain vector.
     long = zeros(40)
-    @test_throws DimensionMismatch solve!(zeros(32), solver, view(long, 2:32))
-    @test_throws DimensionMismatch solve!(view(long, 2:32), solver, rand(32))
+    @test_throws r"^DimensionMismatch: the solver has 32 degrees of freedom, but the right-hand side has 31 and the result 32$" solve!(
+        zeros(32), solver, view(long, 2:32))
+    @test_throws r"^DimensionMismatch: the solver has 32 degrees of freedom, but the right-hand side has 32 and the result 31$" solve!(
+        view(long, 2:32), solver, rand(32))
 
-    # A periodic basis of degree p needs more than p cells for the wrap to be well defined.
-    @test_throws ArgumentError PeriodicBasisSpline((0.0, 1.0), 5, 3)
+    # A periodic basis of degree p needs more than p cells for the wrap to be well defined. The
+    # message names the degree, so an order passed on as the degree fails here too.
+    @test_throws r"^ArgumentError: a periodic B-spline basis of degree 4 needs more than 4 cells, got n = 3" PeriodicBasisSpline(
+        (0.0, 1.0), 5, 3)
 
     # A basis that represents the constants has a singular stiffness matrix, and the solver says
-    # so itself rather than letting the factorisation report it against the mass matrix.
+    # so itself. Without the check, round-off decides what the factorisation does: on these two
+    # bases the banded Cholesky completes, and `solve!` returns entries of order 1e15 to 1e16
+    # with no error; on others it breaks down, and SimpleSplines reports it against the mass
+    # matrix.
     mesh = UniformMesh(32, (0.0, 1.0))
-    @test_throws ArgumentError PoissonSolverSpline(BSplineBasis(mesh, 4))
-    @test_throws ArgumentError PoissonSolverSpline(BSplineBasis(mesh, 4, Neumann()))
+    @test_throws r"^ArgumentError: the stiffness matrix of this basis is singular: the basis represents the constants" PoissonSolverSpline(
+        BSplineBasis(mesh, 4))
+    @test_throws r"^ArgumentError: the stiffness matrix of this basis is singular: the basis represents the constants" PoissonSolverSpline(
+        BSplineBasis(mesh, 4, Neumann()))
 end
 
 @testset "issolvable on 1D bases" begin

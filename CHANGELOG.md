@@ -22,6 +22,16 @@ makes it worth keeping. The record proper begins with the section below.
   differ between a view and a `Vector`, so the two results can differ by rounding alone. On
   Julia nightly two entries differed by one ulp, and the test failed. No source code changes.
 
+### Changed
+
+- The eight `@test_throws` of the testset "rejected input" in `test/poisson_spline.jl` match
+  the message of the check they test, with an anchored pattern, in place of the exception type
+  alone. A `DimensionMismatch` from a transform or a broadcast, or an `ArgumentError` from
+  another guard, no longer passes them. The length checks are pinned with the lengths they
+  report, and the periodic-basis check with the degree it names. The code does not change; the
+  comment above `checkbasis` no longer says that the factorisation always rejects a singular
+  stiffness matrix, because on some bases it does not.
+
 ## [0.12.0] — 2026-12-18
 
 ### Breaking Changes
