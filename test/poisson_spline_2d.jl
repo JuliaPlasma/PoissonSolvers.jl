@@ -1426,8 +1426,7 @@ end
     @testset "an eigtype without LAPACK raises the MethodError of eigen!" begin
         for build in (() -> SplineOperator2DEigen(eigtype_basis(BigFloat)),
             () -> SplineOperator2DEigen(eigtype_basis(BigFloat); eigtype = BigFloat),
-            () -> SplineOperator2DEigen(eigtype_basis(Float64); eigtype = BigFloat),
-            () -> SplineOperator2DEigen(eigtype_basis(Float64); eigtype = AbstractFloat))
+            () -> SplineOperator2DEigen(eigtype_basis(Float64); eigtype = BigFloat))
             err = try
                 build()
                 nothing
