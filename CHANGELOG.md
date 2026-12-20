@@ -19,14 +19,14 @@ makes it worth keeping. The record proper begins with the section below.
 - **`SplineOperator2DEigen` takes a keyword `eigtype` for the type of its eigendecomposition.**
   `SplineOperator2DEigen(b; eigtype = Float64)` assembles the mass and stiffness matrices in the
   element type `T` of `b`, computes the two generalised eigendecompositions in `eigtype`, and
-  stores the eigenvectors rounded to `T`, so they carry the accuracy of `eigtype`. With a LAPACK
-  type such as `Float64`, a `BigFloat` basis, for which `LinearAlgebra.eigen` has no method,
-  builds an operator (known issue K11); a basis whose matrices leave the range of `eigtype` fails
-  or solves to non-finite values (known issue K14). The default `eigtype = T` gives the same
-  operator as before, bit for bit, in `Float16`, `Float32` and `Float64`, and
-  `PoissonSolverSpline` and `HelmholtzSolverSpline` do not change. A `Rational{Int}` basis raises
-  a `MethodError` in place of the `InexactError` of its quadrature, because its default `eigtype`
-  is no `AbstractFloat`; neither error builds an operator.
+  stores the eigenvectors rounded to `T`, so they carry the accuracy of `eigtype` up to that
+  rounding. With a LAPACK type such as `Float64`, a `BigFloat` basis, for which
+  `LinearAlgebra.eigen` has no method, builds an operator (known issue K11); a basis whose
+  matrices leave the range of `eigtype` fails or solves to non-finite values (known issue K14).
+  The default `eigtype = T` gives the same operator as before, bit for bit, in `Float16`,
+  `Float32` and `Float64`, and `PoissonSolverSpline` and `HelmholtzSolverSpline` do not change. A
+  `Rational{Int}` basis raises a `MethodError` in place of the `InexactError` of its quadrature,
+  because its default `eigtype` is no `AbstractFloat`; neither error builds an operator.
 
 ### Bug Fixes
 

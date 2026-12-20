@@ -1293,9 +1293,15 @@ end
 
     br = BSplineBasis(UniformMesh(4, (0 // 1, 1 // 1)), 2, Dirichlet())
     # The default `eigtype` of a `Rational{Int}` basis is no `AbstractFloat`, so no method of the
-    # keyword body matches.
-    Br = br ⊗ br
-    @test_throws r"^MethodError: no method matching var\"#SplineOperator2DEigen#\d+\"\(::Type\{Rational\{Int64\}\}, " SplineOperator2DEigen(Br)
+    # keyword body matches. Its name and the printed argument types differ between Julia versions,
+    # so the test reads the default from the error's arguments.
+    err = try
+        SplineOperator2DEigen(br ⊗ br)
+        nothing
+    catch e
+        e
+    end
+    @test err isa MethodError && first(err.args) === Rational{Int}
     bi = BSplineBasis(UniformMesh(4, (0, 1)), 2, Dirichlet())
     @test typeof(SplineOperator2DEigen(bi ⊗ bi)) === SplineOperator2DEigen{Float64}
 
@@ -1446,7 +1452,8 @@ end
         B = eigtype_basis(BigFloat, big"1e400")
         op = SplineOperator2DEigen(B; eigtype = Float64)
         @test !all(isfinite, solve!(zeros(BigFloat, size(B)), op, ones(BigFloat, size(B))))
-        @test_throws r"^PosDefException: matrix is not positive definite; Factorization failed\.$" SplineOperator2DEigen(
+        # The case of "factorization" differs between Julia 1.13 and 1.14.
+        @test_throws r"^PosDefException: matrix is not positive definite; [Ff]actorization failed\.$" SplineOperator2DEigen(
             eigtype_basis(BigFloat, big"1e-400"); eigtype = Float64)
     end
 

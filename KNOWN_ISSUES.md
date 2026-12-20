@@ -68,7 +68,7 @@
 ### K11 · A 2D spline solver in `Float16` or `BigFloat` fails or computes in `Float32`.
 
 - **location:** `src/poisson_spline_2d.jl`
-  `F1 = eigen(Symmetric(Matrix{ET}(K1)), Symmetric(Matrix{ET}(M1)))`
+  `F1 = eigen(Symmetric(convert(Matrix{ET}, K1)), Symmetric(convert(Matrix{ET}, M1)))`
 - **evidence:** The spectral path takes `Float32` and `Float64` only, so a 2D
   `PoissonSolverSpline` or `HelmholtzSolverSpline` of another element type takes the generalised
   eigendecomposition `eigen(Symmetric(K), Symmetric(M))` on each axis, also on a uniform periodic
@@ -120,7 +120,7 @@
 ### K14 · A `BigFloat` operator on a mesh outside the range of its `eigtype` fails or solves to non-finite values.
 
 - **location:** `src/poisson_spline_2d.jl`
-  `F1 = eigen(Symmetric(Matrix{ET}(K1)), Symmetric(Matrix{ET}(M1)))`
+  `F1 = eigen(Symmetric(convert(Matrix{ET}, K1)), Symmetric(convert(Matrix{ET}, M1)))`
 - **evidence:** `SplineOperator2DEigen(b; eigtype = Float64)` converts the mass and stiffness
   matrices of a `BigFloat` basis to `Float64` with no check of their range. With Julia 1.13.5
   and SimpleSplines 0.9.0, on `b = BSplineBasis(GradedMesh(6, (zero(L), L)), 2, Dirichlet()) ⊗

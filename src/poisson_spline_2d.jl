@@ -82,12 +82,12 @@ of this type holds the operator of any basis of element type `T`.
 
 The mass and stiffness matrices of both axes are assembled in `T` and converted to `eigtype` for
 the two generalised eigendecompositions; the operator stores the eigenvectors rounded to `T`, so
-they carry the accuracy of `eigtype`. The default `eigtype = T` computes the eigendecomposition in
-`T`, which needs `LinearAlgebra.eigen` for that type: a `Float16` basis gets its eigenbasis computed
-in `Float32` and rounded, and a `BigFloat` basis raises a `MethodError`. A `BigFloat` basis needs an
-`eigtype` that LAPACK supports, such as `Float64`; its matrices must then lie in the range of
-`eigtype`. A narrower `eigtype`, such as `Float32` for a `Float64` basis, is accepted, and a solve
-then has a backward error of the order of `eps(eigtype)`.
+they carry the accuracy of `eigtype` up to that rounding. The default `eigtype = T` computes the
+eigendecomposition in `T`, which needs `LinearAlgebra.eigen` for that type: a `Float16` basis gets
+its eigenbasis computed in `Float32` and rounded, and a `BigFloat` basis raises a `MethodError`. A
+`BigFloat` basis needs an `eigtype` that LAPACK supports, such as `Float64`; its matrices must
+then lie in the range of `eigtype`. A narrower `eigtype`, such as `Float32` for a `Float64` basis,
+is accepted, and a solve then has a backward error of the order of `eps(eigtype)`.
 
 [`solve!`](@ref)`(out, op, rhs)` accepts `AbstractMatrix` buffers of `size(op)` and flat
 column-major (axis-1-fastest) `AbstractVector` buffers of length `prod(size(op))`, supports
@@ -178,8 +178,8 @@ function _build_eigen_operator_2d(q::TensorProductQuadrature{DT, 2}, α::DT, β:
     M2 = Matrix{DT}(mass_matrix(q2))
     K2 = Matrix{DT}(stiffness_matrix(q2))
 
-    F1 = eigen(Symmetric(Matrix{ET}(K1)), Symmetric(Matrix{ET}(M1)))
-    F2 = eigen(Symmetric(Matrix{ET}(K2)), Symmetric(Matrix{ET}(M2)))
+    F1 = eigen(Symmetric(convert(Matrix{ET}, K1)), Symmetric(convert(Matrix{ET}, M1)))
+    F2 = eigen(Symmetric(convert(Matrix{ET}, K2)), Symmetric(convert(Matrix{ET}, M2)))
 
     λ1 = F1.values
     λ2 = F2.values
