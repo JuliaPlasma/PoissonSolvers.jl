@@ -1292,7 +1292,16 @@ end
     end
 
     br = BSplineBasis(UniformMesh(4, (0 // 1, 1 // 1)), 2, Dirichlet())
-    @test_throws r"^InexactError: " SplineOperator2DEigen(br ⊗ br)
+    # The default `eigtype` of a `Rational{Int}` basis is no `AbstractFloat`, so no method of the
+    # keyword body matches. Its name and the printed argument types differ between Julia versions,
+    # so the test reads the default from the error's arguments.
+    err = try
+        SplineOperator2DEigen(br ⊗ br)
+        nothing
+    catch e
+        e
+    end
+    @test err isa MethodError && first(err.args) === Rational{Int}
     bi = BSplineBasis(UniformMesh(4, (0, 1)), 2, Dirichlet())
     @test typeof(SplineOperator2DEigen(bi ⊗ bi)) === SplineOperator2DEigen{Float64}
 
@@ -1307,4 +1316,151 @@ end
     op = SplineOperator2DEigen(bp ⊗ bp)
     @test size(op) == (2, 2)
     @test norm(solve!(zeros(2, 2), op, ones(2, 2)), Inf) <= 8 * eps()
+end
+
+# Small graded bases for the `eigtype` keyword: 5 × 7 Dirichlet or 6 × 5 periodic functions.
+function eigtype_basis(T, L = 1; periodic = false)
+    bc = periodic ? Periodic() : Dirichlet()
+    return BSplineBasis(GradedMesh(6, (zero(T), T(L))), 2, bc) ⊗
+           BSplineBasis(GradedMesh(5, (zero(T), T(L))), 3, bc)
+end
+
+# The eigenvectors of the generalised eigenproblems of both axes computed in `E` from the
+# matrices assembled in the basis's element type, rounded to that type.
+function eigenvectors_in(B::TensorProductBasis{T, 2}, ::Type{E}) where {T, E}
+    q1, q2 = quadratures(TensorProductQuadrature(B))
+    return map((q1, q2)) do q
+        K = Matrix{E}(Matrix{T}(stiffness_matrix(q)))
+        M = Matrix{E}(Matrix{T}(mass_matrix(q)))
+        Matrix{T}(eigen(Symmetric(K), Symmetric(M)).vectors)
+    end
+end
+
+# The mode inverses of a Dirichlet basis from the eigenvalues in the type that `eigen` returns
+# for `E`, inverted in that type and rounded to the basis's type, as the bit-identical default
+# requires. No axis reproduces constants, so no eigenvalue is pinned.
+function mode_inverses_in(B::TensorProductBasis{T, 2}, ::Type{E}) where {T, E}
+    q1, q2 = quadratures(TensorProductQuadrature(B))
+    λ1, λ2 = map((q1, q2)) do q
+        K = Matrix{E}(Matrix{T}(stiffness_matrix(q)))
+        M = Matrix{E}(Matrix{T}(mass_matrix(q)))
+        eigen(Symmetric(K), Symmetric(M)).values
+    end
+    return Matrix{T}([inv(zero(T) + one(T) * (a + b)) for a in λ1, b in λ2])
+end
+
+# The normwise backward error of a solve of the Galerkin system, evaluated in `W`.
+function eigtype_backward_error(B, op, R, ::Type{W}) where {W}
+    U = solve!(similar(R), op, R)
+    _, K = kronecker_operators(TensorProductQuadrature(B), W)
+    return Float64(backward_error(K, W.(vec(R)), W.(vec(U))))
+end
+
+@testset "public SplineOperator2DEigen: the eigtype keyword" begin
+    @test occursin("eigtype", string(@doc PoissonSolvers.SplineOperator2DEigen))
+    @test :eigtype in Base.kwarg_decl(only(methods(SplineOperator2DEigen,
+        (TensorProductBasis,))))
+
+    @testset "the default eigtype is the element type ($T)" for T in (Float16, Float32, Float64)
+        B = eigtype_basis(T)
+        op = SplineOperator2DEigen(B)
+        @test typeof(op) === SplineOperator2DEigen{T}
+        V1, V2 = eigenvectors_in(B, T)
+        @test op.V1 == V1 && op.V2 == V2
+        @test isequal(op.inv_eig, mode_inverses_in(B, T))
+        kw = SplineOperator2DEigen(B; eigtype = T)
+        @test kw.V1 == op.V1 && kw.V2 == op.V2 && isequal(kw.inv_eig, op.inv_eig)
+    end
+
+    @testset "a wider eigtype: Float32 with Float64 factors" begin
+        B = eigtype_basis(Float32)
+        op = SplineOperator2DEigen(B; eigtype = Float64)
+        @test typeof(op) === SplineOperator2DEigen{Float32}
+        V1, V2 = eigenvectors_in(B, Float64)
+        @test op.V1 == V1 && op.V2 == V2
+        @test isequal(op.inv_eig, mode_inverses_in(B, Float64))
+        @test op.V1 != SplineOperator2DEigen(B).V1
+        R = Float32.(operator_data(size(B)...))
+        @test eigtype_backward_error(B, op, R, Float64) <= 8 * eps(Float32)
+    end
+
+    @testset "a narrower eigtype: Float64 with Float32 factors" begin
+        B = eigtype_basis(Float64)
+        op = SplineOperator2DEigen(B; eigtype = Float32)
+        @test typeof(op) === SplineOperator2DEigen{Float64}
+        V1, V2 = eigenvectors_in(B, Float32)
+        @test op.V1 == V1 && op.V2 == V2
+        R = operator_data(size(B)...)
+        @test 8 * eps(Float64) < eigtype_backward_error(B, op, R, BigFloat) <=
+              8 * eps(Float32)
+    end
+
+    @testset "Float16 with Float64 factors" begin
+        B = eigtype_basis(Float16)
+        op = SplineOperator2DEigen(B; eigtype = Float64)
+        @test typeof(op) === SplineOperator2DEigen{Float16}
+        V1, V2 = eigenvectors_in(B, Float64)
+        @test op.V1 == V1 && op.V2 == V2
+        @test all(isfinite, solve!(zeros(Float16, size(B)), op,
+            Float16.(operator_data(size(B)...))))
+    end
+
+    @testset "BigFloat with Float64 factors: precision $prec, scale $L, periodic $per" for prec in (
+            128, 256),
+        L in (3e-8, 3e8), per in (false, true)
+        setprecision(BigFloat, prec) do
+            B = eigtype_basis(BigFloat, L; periodic = per)
+            op = SplineOperator2DEigen(B; eigtype = Float64)
+            @test typeof(op) === SplineOperator2DEigen{BigFloat}
+            @test all(x -> precision(x) == prec, op.V1)
+            @test iszero(op.inv_eig[1, 1]) == per
+            R = BigFloat.(operator_data(size(B)...))
+            if per
+                R = reshape(project_periodic_rhs(TensorProductQuadrature(B), R, BigFloat),
+                    size(R))
+            end
+            @test eigtype_backward_error(B, op, R, BigFloat) <= 8 * eps(Float64)
+        end
+    end
+
+    @testset "an eigtype without LAPACK raises the MethodError of eigen!" begin
+        for build in (() -> SplineOperator2DEigen(eigtype_basis(BigFloat)),
+            () -> SplineOperator2DEigen(eigtype_basis(BigFloat); eigtype = BigFloat),
+            () -> SplineOperator2DEigen(eigtype_basis(Float64); eigtype = BigFloat))
+            err = try
+                build()
+                nothing
+            catch e
+                e
+            end
+            @test err isa MethodError && err.f === LinearAlgebra.eigen!
+        end
+    end
+
+    @testset "an eigtype that is not an AbstractFloat type is a TypeError" begin
+        B = eigtype_basis(Float64)
+        @test_throws r"^TypeError: in keyword argument eigtype, expected Type\{<:AbstractFloat\}, got Type\{Int64\}$" SplineOperator2DEigen(
+            B; eigtype = Int)
+        @test_throws r"^TypeError: in keyword argument eigtype, expected Type\{<:AbstractFloat\}, got Type\{Rational\{Int64\}\}$" SplineOperator2DEigen(
+            B; eigtype = Rational{Int})
+        @test_throws r"^TypeError: in keyword argument eigtype, expected Type\{<:AbstractFloat\}, got a value of type Float64$" SplineOperator2DEigen(
+            B; eigtype = 1.0)
+    end
+
+    @testset "a BigFloat mesh outside the range of eigtype" begin
+        B = eigtype_basis(BigFloat, big"1e400")
+        op = SplineOperator2DEigen(B; eigtype = Float64)
+        @test !all(isfinite, solve!(zeros(BigFloat, size(B)), op, ones(BigFloat, size(B))))
+        # The case of "factorization" differs between Julia 1.13 and 1.14.
+        @test_throws r"^PosDefException: matrix is not positive definite; [Ff]actorization failed\.$" SplineOperator2DEigen(
+            eigtype_basis(BigFloat, big"1e-400"); eigtype = Float64)
+    end
+
+    @testset "the solvers keep the eigendecomposition in the element type ($T)" for T in (
+        Float16, Float32, Float64)
+        B = eigtype_basis(T)
+        @test PoissonSolverSpline(B).operator.V1 == SplineOperator2DEigen(B).V1
+        @test HelmholtzSolverSpline(B, one(T), one(T)).operator.V2 ==
+              SplineOperator2DEigen(B).V2
+    end
 end

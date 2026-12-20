@@ -67,7 +67,8 @@
 
 ### K11 · A 2D spline solver in `Float16` or `BigFloat` fails or computes in `Float32`.
 
-- **location:** `src/poisson_spline_2d.jl` `F1 = eigen(Symmetric(K1), Symmetric(M1))`
+- **location:** `src/poisson_spline_2d.jl`
+  `F1 = eigen(Symmetric(convert(Matrix{ET}, K1)), Symmetric(convert(Matrix{ET}, M1)))`
 - **evidence:** The spectral path takes `Float32` and `Float64` only, so a 2D
   `PoissonSolverSpline` or `HelmholtzSolverSpline` of another element type takes the generalised
   eigendecomposition `eigen(Symmetric(K), Symmetric(M))` on each axis, also on a uniform periodic
@@ -76,10 +77,13 @@
   matching eigen!(::Symmetric{BigFloat, Matrix{BigFloat}}, ::Symmetric{BigFloat,
   Matrix{BigFloat}})`; in `Float16` both build and solve into `Float16`, but `eigen` returns
   `Float32` eigenvalues, so the eigenbasis is computed in `Float32` and rounded. The public
-  `SplineOperator2DEigen` is the same eigendecomposition path, on every basis: its constructor
-  raises the same `MethodError` in `BigFloat`, and in `Float16` it gives the same solution as
-  `PoissonSolverSpline`, bit for bit. The 1D solvers of both types take the factorisation path and
-  solve in their own type.
+  `SplineOperator2DEigen` is the same eigendecomposition path, on every basis: with the default
+  `eigtype`, its constructor raises the same `MethodError` in `BigFloat`, and in `Float16` it
+  gives the same solution as `PoissonSolverSpline`, bit for bit. Its keyword `eigtype` is the
+  route for a `BigFloat` operator: `SplineOperator2DEigen(b; eigtype = Float64)` computes the
+  eigendecomposition in `Float64` and stores the eigenvectors as `BigFloat`, with the accuracy of
+  `Float64` (K14 for a mesh that leaves the range of `Float64`). The two solvers have no such
+  keyword. The 1D solvers of both types take the factorisation path and solve in their own type.
 - **kind:** defect
 - **found:** the requirement "A spline solver of an element type FFTW lacks takes the
   factorisation path", which leaves the 2D solvers of these types out; 2026-12-15
@@ -112,3 +116,27 @@
   overview page, as the docstring of `SplineOperator2DEigen` does.
 - **kind:** docs
 - **found:** 2026-12-17
+
+### K14 · An operator whose matrices or generalised eigenvalues leave the range of its `eigtype` fails, loses accuracy or solves to non-finite values.
+
+- **location:** `src/poisson_spline_2d.jl`
+  `F1 = eigen(Symmetric(convert(Matrix{ET}, K1)), Symmetric(convert(Matrix{ET}, M1)))`
+- **evidence:** `SplineOperator2DEigen(b; eigtype = Float64)` converts the mass and stiffness
+  matrices of a `BigFloat` basis to `Float64` with no check of their range. With Julia 1.13.5
+  and SimpleSplines 0.9.0, on `b = BSplineBasis(GradedMesh(6, (zero(L), L)), 2, Dirichlet()) ⊗
+  BSplineBasis(GradedMesh(5, (zero(L), L)), 3, Dirichlet())`: for `L = big"1e400"` the
+  constructor returns, and `solve!(zeros(BigFloat, size(b)), op, ones(BigFloat, size(b)))` has
+  non-finite entries; for `L = big"1e-400"` the constructor raises
+  `LinearAlgebra.PosDefException`. The testset "a BigFloat mesh outside the range of eigtype" of
+  `test/poisson_spline_2d.jl` pins both. The generalised eigenvalues scale as `1/L^2` and leave
+  the range of `eigtype` before the matrices do: on the same basis, with every matrix entry in
+  the range of `Float64`, `L = big"1e150"` solves to a backward error of the order of
+  `eps(Float64)`, `L = big"1e160"` to more than `1e9 eps(Float64)` with no error,
+  `L = big"1e200"` to `NaN`, and `L = big"1e-160"` raises `PosDefException`. A narrower
+  `eigtype` fails in the same way: on the `Float64` basis with `L = 1e-20`, `eigtype = Float32`
+  raises `PosDefException`, and with `L = 1e30` it stores non-finite factors, while the default
+  `eigtype` builds finite factors on both. A check of the range would cost a pass over the four matrices and the two sets of
+  eigenvalues on every construction, and no caller builds such a mesh.
+- **kind:** defect
+- **found:** the requirement "Decided at the edges" of the `eigtype` keyword, which puts no range
+  guard on a `BigFloat` mesh; 2026-12-20
