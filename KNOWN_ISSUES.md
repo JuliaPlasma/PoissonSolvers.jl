@@ -130,13 +130,13 @@
   `LinearAlgebra.PosDefException`. The testset "a BigFloat mesh outside the range of eigtype" of
   `test/poisson_spline_2d.jl` pins both. The generalised eigenvalues scale as `1/L^2` and leave
   the range of `eigtype` before the matrices do: on the same basis, with every matrix entry in
-  the range of `Float64`, `L = big"1e150"` solves to a backward error of `0.87 eps(Float64)`,
-  `L = big"1e160"` to `3.3e9 eps(Float64)` with no error, `L = big"1e200"` to `NaN`, and
-  `L = big"1e-160"` raises `PosDefException`. A narrower `eigtype` fails in the same way: on the
-  `Float64` basis with `L = 1e-20`, `eigtype = Float32` raises `PosDefException`, and with
-  `L = 1e30` it stores non-finite factors, while the default `eigtype` builds finite factors on
-  both. A check of the range would cost a pass over the four matrices on every construction, and
-  no caller builds such a mesh.
+  the range of `Float64`, `L = big"1e150"` solves to a backward error of the order of
+  `eps(Float64)`, `L = big"1e160"` to more than `1e9 eps(Float64)` with no error,
+  `L = big"1e200"` to `NaN`, and `L = big"1e-160"` raises `PosDefException`. A narrower
+  `eigtype` fails in the same way: on the `Float64` basis with `L = 1e-20`, `eigtype = Float32`
+  raises `PosDefException`, and with `L = 1e30` it stores non-finite factors, while the default
+  `eigtype` builds finite factors on both. A check of the range would cost a pass over the four matrices and the two sets of
+  eigenvalues on every construction, and no caller builds such a mesh.
 - **kind:** defect
 - **found:** the requirement "Decided at the edges" of the `eigtype` keyword, which puts no range
   guard on a `BigFloat` mesh; 2026-12-20
