@@ -64,7 +64,7 @@ function _checkshape2d(arr::AbstractVector, sz::Tuple{Int, Int}, name::AbstractS
 end
 
 @doc raw"""
-    SplineOperator2DEigen(b::TensorProductBasis{T, 2})
+    SplineOperator2DEigen(b::TensorProductBasis{T, 2}; eigtype::Type{<:AbstractFloat} = T)
 
 The inverse of the 2D B-spline stiffness operator of ``-\Delta \phi = \rho`` on `b`, by 1D
 generalised eigendecomposition along each axis: a solver of the Galerkin system
@@ -78,9 +78,16 @@ the load of its mean density and the solution is mean-free.
 
 Its type is `SplineOperator2DEigen{T}` for every mesh and boundary condition, a uniform periodic
 basis included, where `PoissonSolverSpline` takes the 2D `rfft` path instead; so a concrete field
-of this type holds the operator of any basis of element type `T`. The eigendecomposition is
-computed in `T`, which needs `LinearAlgebra.eigen` for the element type: a `BigFloat` basis raises
-a `MethodError`, and a `Float16` basis gets its eigenbasis computed in `Float32` and rounded.
+of this type holds the operator of any basis of element type `T`.
+
+The mass and stiffness matrices of both axes are assembled in `T` and converted to `eigtype` for
+the two generalised eigendecompositions; the operator stores the eigenvectors rounded to `T`, so
+they carry the accuracy of `eigtype`. The default `eigtype = T` computes the eigendecomposition in
+`T`, which needs `LinearAlgebra.eigen` for that type: a `Float16` basis gets its eigenbasis computed
+in `Float32` and rounded, and a `BigFloat` basis raises a `MethodError`. A `BigFloat` basis needs an
+`eigtype` that LAPACK supports, such as `Float64`; its matrices must then lie in the range of
+`eigtype`. A narrower `eigtype`, such as `Float32` for a `Float64` basis, is accepted, and a solve
+then has a backward error of the order of `eps(eigtype)`.
 
 [`solve!`](@ref)`(out, op, rhs)` accepts `AbstractMatrix` buffers of `size(op)` and flat
 column-major (axis-1-fastest) `AbstractVector` buffers of length `prod(size(op))`, supports
@@ -98,10 +105,11 @@ struct SplineOperator2DEigen{DT}
     W2::Matrix{DT}
 end
 
-function SplineOperator2DEigen(b::TensorProductBasis{DT, 2}) where {DT}
+function SplineOperator2DEigen(b::TensorProductBasis{DT, 2};
+        eigtype::Type{<:AbstractFloat} = DT) where {DT}
     deflate = _checkbasis2d(b)
     q = TensorProductQuadrature(b)
-    return _build_eigen_operator_2d(q, zero(DT), one(DT), deflate)
+    return _build_eigen_operator_2d(q, zero(DT), one(DT), deflate, eigtype)
 end
 
 Base.eltype(::Type{<:SplineOperator2DEigen{DT}}) where {DT} = DT
@@ -156,9 +164,11 @@ function _build_spline_operator_2d(
 end
 
 # The operator `α M + β K` of any 2D basis, inverted mode by mode in the generalised eigenbases of
-# the two axes, with mode (1, 1) set to zero when `deflate`.
-function _build_eigen_operator_2d(
-        q::TensorProductQuadrature{DT, 2}, α::DT, β::DT, deflate::Bool) where {DT}
+# the two axes, with mode (1, 1) set to zero when `deflate`. The matrices are assembled in `DT` and
+# decomposed in `ET`; the eigenvectors are stored as `DT`, and the eigenvalues keep the type that
+# `eigen` returns.
+function _build_eigen_operator_2d(q::TensorProductQuadrature{DT, 2}, α::DT, β::DT,
+        deflate::Bool, ::Type{ET} = DT) where {DT, ET}
     b1, b2 = bases(basis(q))
     q1, q2 = quadratures(q)
     n1, n2 = size(basis(q))
@@ -168,8 +178,8 @@ function _build_eigen_operator_2d(
     M2 = Matrix{DT}(mass_matrix(q2))
     K2 = Matrix{DT}(stiffness_matrix(q2))
 
-    F1 = eigen(Symmetric(K1), Symmetric(M1))
-    F2 = eigen(Symmetric(K2), Symmetric(M2))
+    F1 = eigen(Symmetric(Matrix{ET}(K1)), Symmetric(Matrix{ET}(M1)))
+    F2 = eigen(Symmetric(Matrix{ET}(K2)), Symmetric(Matrix{ET}(M2)))
 
     λ1 = F1.values
     λ2 = F2.values
