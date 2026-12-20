@@ -85,9 +85,12 @@ the two generalised eigendecompositions; the operator stores the eigenvectors ro
 they carry the accuracy of `eigtype` up to that rounding. The default `eigtype = T` computes the
 eigendecomposition in `T`, which needs `LinearAlgebra.eigen` for that type: a `Float16` basis gets
 its eigenbasis computed in `Float32` and rounded, and a `BigFloat` basis raises a `MethodError`. A
-`BigFloat` basis needs an `eigtype` that LAPACK supports, such as `Float64`; its matrices must
-then lie in the range of `eigtype`. A narrower `eigtype`, such as `Float32` for a `Float64` basis,
-is accepted, and a solve then has a backward error of the order of `eps(eigtype)`.
+`BigFloat` basis needs an `eigtype` that LAPACK supports, such as `Float64`. A narrower
+`eigtype`, such as `Float32` for a `Float64` basis, is accepted, and a solve then has a backward
+error of the order of `eps(eigtype)`. An `eigtype` other than `T` needs the matrices and the
+generalised eigenvalues, which scale as ``1/L^2`` on a domain of length ``L``, to lie in the range
+of `eigtype`: otherwise the constructor raises a `PosDefException`, or the operator loses accuracy
+or holds non-finite values.
 
 [`solve!`](@ref)`(out, op, rhs)` accepts `AbstractMatrix` buffers of `size(op)` and flat
 column-major (axis-1-fastest) `AbstractVector` buffers of length `prod(size(op))`, supports
