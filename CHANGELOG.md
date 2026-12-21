@@ -12,6 +12,14 @@ the tags. That gap is deliberate, and is named rather than
 reconstructed, because a changelog assembled after the fact loses exactly the reasoning that
 makes it worth keeping. The record proper begins with the section below.
 
+## [Unreleased]
+
+### Internal
+
+- Run `ExplicitImports.test_explicit_imports(PoissonSolvers)` in `test/quality/explicit_imports.jl`
+  (`core` test group) to guard against implicit, stale, and non-public imports. No source code
+  changes.
+
 ## [0.12.1] — 2026-12-20
 
 ### New Features
