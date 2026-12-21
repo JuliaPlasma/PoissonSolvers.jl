@@ -1,0 +1,4 @@
+using ExplicitImports: test_explicit_imports
+using PoissonSolvers
+
+test_explicit_imports(PoissonSolvers)
