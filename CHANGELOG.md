@@ -19,6 +19,11 @@ makes it worth keeping. The record proper begins with the section below.
 - Run `ExplicitImports.test_explicit_imports(PoissonSolvers)` in `test/quality/explicit_imports.jl`
   (`core` test group) to guard against implicit, stale, and non-public imports. No source code
   changes.
+- Move allocation checks onto a shared `min_allocated` function barrier in
+  `test/helpers/allocations.jl` (one warm-up call followed by the minimum of five `@allocated`
+  readings by default), replacing the per-file single-reading helpers and the local helper in
+  `test/verification/tight_solves.jl` across all six test files with allocation assertions, and
+  add unit tests for `min_allocated`. No source code changes.
 
 ## [0.12.1] — 2026-12-20
 

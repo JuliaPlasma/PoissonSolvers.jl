@@ -5,12 +5,9 @@ using Random
 using SimpleSplines
 using Test
 
-Random.seed!(2026)
+include("helpers/allocations.jl")
 
-# Concrete-argument function barriers for zero-allocation checks, after one warm-up call.
-allocations(f::F, a::A) where {F, A} = (f(a); @allocated f(a))
-allocations(f::F, a::A, b::B) where {F, A, B} = (f(a, b); @allocated f(a, b))
-allocations(f::F, a::A, b::B, c::C) where {F, A, B, C} = (f(a, b, c); @allocated f(a, b, c))
+Random.seed!(2026)
 
 # Skipped where a run instruments coverage.
 measured() = Base.JLOptions().code_coverage == 0
@@ -1034,14 +1031,14 @@ end
             @test isapprox(C_out, solve(solver, copy(C_in)); rtol = 8 * eps(T))
 
             if measured()
-                @test allocations(solve!, C_out, solver, C_in) == 0
-                @test allocations(solve!, U_mat, solver, R_mat) == 0
-                @test allocations(solve!, U_vec, solver, R_vec) == 0
-                @test allocations(solve!, v_out, solver, v_in) == 0
-                @test allocations(solve!, U_mat, solver, U_mat) == 0
-                @test allocations(solve!, S_out, solver, S_in) == 0
+                @test min_allocated(solve!, C_out, solver, C_in) == 0
+                @test min_allocated(solve!, U_mat, solver, R_mat) == 0
+                @test min_allocated(solve!, U_vec, solver, R_vec) == 0
+                @test min_allocated(solve!, v_out, solver, v_in) == 0
+                @test min_allocated(solve!, U_mat, solver, U_mat) == 0
+                @test min_allocated(solve!, S_out, solver, S_in) == 0
             end
-            @test allocations((u, s, r) -> similar(r), U_mat, solver, R_mat) > 0
+            @test min_allocated((u, s, r) -> similar(r), U_mat, solver, R_mat) > 0
         end
 
         # 2D Potential update! with matrix, flat vector, and stored rhs.
@@ -1053,11 +1050,11 @@ end
         @test @inferred(update!(pot)) === pot
 
         if measured()
-            @test allocations(update!, pot, R_mat) == 0
-            @test allocations(update!, pot, R_vec) == 0
-            @test allocations(update!, pot) == 0
+            @test min_allocated(update!, pot, R_mat) == 0
+            @test min_allocated(update!, pot, R_vec) == 0
+            @test min_allocated(update!, pot) == 0
         end
-        @test allocations((p, r) -> similar(r), pot, R_mat) > 0
+        @test min_allocated((p, r) -> similar(r), pot, R_mat) > 0
     end
 
     # 1D HelmholtzSolverSpline on uniform periodic (CirculantMass) and bounded (BandedMass).
@@ -1075,10 +1072,10 @@ end
         @test @inferred(solve!(u_view, h, r_view)) === u_view
         @test isapprox(u_view, solve(h, copy(r_view)); rtol = 8 * eps(T))
         if measured()
-            @test allocations(solve!, u, h, r) == 0
-            @test allocations(solve!, u_view, h, r_view) == 0
+            @test min_allocated(solve!, u, h, r) == 0
+            @test min_allocated(solve!, u_view, h, r_view) == 0
         end
-        @test allocations((u, s, r) -> similar(r), u, h, r) > 0
+        @test min_allocated((u, s, r) -> similar(r), u, h, r) > 0
     end
 end
 
@@ -1242,12 +1239,12 @@ end
         # Zero allocations on preallocated buffers.
         if measured()
             r = vec(copy(R))
-            @test allocations(solve!, similar(R), op, R) == 0
-            @test allocations(solve!, similar(r), op, r) == 0
-            @test allocations(solve!, similar(R), op, r) == 0
-            @test allocations(solve!, similar(r), op, R) == 0
-            @test allocations(solve!, copy(R), op, R) == 0
-            @test allocations(solve!, R, op, R) == 0
+            @test min_allocated(solve!, similar(R), op, R) == 0
+            @test min_allocated(solve!, similar(r), op, r) == 0
+            @test min_allocated(solve!, similar(R), op, r) == 0
+            @test min_allocated(solve!, similar(r), op, R) == 0
+            @test min_allocated(solve!, copy(R), op, R) == 0
+            @test min_allocated(solve!, R, op, R) == 0
         end
     end
 

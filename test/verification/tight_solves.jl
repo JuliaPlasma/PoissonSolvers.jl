@@ -14,6 +14,8 @@ using PoissonSolvers: _apply_Δₓ!, _apply_Δₓ₄!, discretise, loadvector
 using SimpleSplines
 using Test
 
+include("../helpers/allocations.jl")
+
 # The grid of the suite's `Float32` accuracy test; every backend here builds at this size.
 const NSOLVE = 256
 
@@ -136,16 +138,6 @@ end
 other(x::Float32) = exp(sin(2π * x))
 other(x::Float64) = Float32(exp(sin(2π * x)))
 
-# The least of five warmed readings of the bytes `g()` allocates.
-function allocation(g::G) where {G}
-    g()
-    bytes = typemax(Int)
-    for _ in 1:5
-        bytes = min(bytes, @allocated g())
-    end
-    return bytes
-end
-
 # The slack of an allocation comparison. One `@allocated` reading that reaches `exp` or `inv`
 # varies by 16–64 B between calls on Windows; a copy of the right-hand side, which the comparison
 # has to catch, is at least `NSOLVE * sizeof(Float32)`, 1 KiB.
@@ -161,7 +153,7 @@ function conversion_probe(p, f, ::Type{T}) where {T}
     @test φ == solve(p, ρ)
 
     # Reducing `f` costs no more than the caller's own conversion, whatever `f` returns.
-    @test allocation(() -> discretise(p, f)) ≤ allocation(() -> reference(p, T, f)) + SLACK
+    @test min_allocated(discretise, p, f) ≤ min_allocated(() -> reference(p, T, f)) + SLACK
 
     for shape in (:vector, :view)
         out = container(T, n, shape)
@@ -174,8 +166,8 @@ function conversion_probe(p, f, ::Type{T}) where {T}
         # The whole call, not only the reduction above: a function path that copies the
         # right-hand side on its way into `out` costs one buffer more than the caller's own
         # conversion does.
-        @test allocation(() -> solve!(out, p, f)) ≤
-              allocation(() -> solve!(out, p, reference(p, T, f))) + SLACK
+        @test min_allocated(solve!, out, p, f) ≤
+              min_allocated(() -> solve!(out, p, reference(p, T, f))) + SLACK
     end
     return nothing
 end
