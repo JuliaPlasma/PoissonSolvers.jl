@@ -4,6 +4,8 @@ using Random
 using SimpleSplines
 using Test
 
+include("helpers/allocations.jl")
+
 Random.seed!(1234)
 
 # The spline solvers are verified by convergence rather than by a single tolerance. A B-spline
@@ -176,10 +178,6 @@ end
     end
 end
 
-# The reading is taken through a barrier whose arguments have concrete types, after a warm call,
-# so that it measures the call itself rather than its compilation or a dynamic dispatch around it.
-allocations(f::F, a::A, b::B, c::C) where {F, A, B, C} = (f(a, b, c); @allocated f(a, b, c))
-
 @testset "type stability and allocations" begin
     # The docstring promises an allocation-free `solve!` on both backends, so both are measured.
     # The two reach different factorisations, and only the periodic one carries scratch.
@@ -192,11 +190,11 @@ allocations(f::F, a::A, b::B, c::C) where {F, A, B, C} = (f(a, b, c); @allocated
 
         # Skipped where a run instruments coverage.
         if Base.JLOptions().code_coverage == 0
-            @test allocations(solve!, φ, solver, ρ) == 0
+            @test min_allocated(solve!, φ, solver, ρ) == 0
         end
 
         # The control: the barrier sees an allocation where there is one.
-        @test allocations((φ, solver, ρ) -> similar(ρ), φ, solver, ρ) > 0
+        @test min_allocated((φ, solver, ρ) -> similar(ρ), φ, solver, ρ) > 0
     end
 end
 

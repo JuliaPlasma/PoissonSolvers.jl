@@ -5,6 +5,8 @@ using Random
 using SimpleSplines
 using Test
 
+include("helpers/allocations.jl")
+
 Random.seed!(1234)
 
 @testset "spectral solve" begin
@@ -133,10 +135,66 @@ end
     @test_throws ArgumentError solution(0.25, 2)
 end
 
-# The reading is taken through a barrier whose arguments have concrete types, after a warm call,
-# so that it measures the call itself rather than its compilation or a dynamic dispatch around it.
-allocations(f::F, a::A) where {F, A} = (f(a); @allocated f(a))
-allocations(f::F, a::A, b::B, c::C) where {F, A, B, C} = (f(a, b, c); @allocated f(a, b, c))
+@testset "min_allocated" begin
+    buf = zeros(Float64, 32)
+    alloc_on_first(c, b) = (c[] += 1; c[] == 1 ? Vector{Float64}(undef, 32) : b)
+    alloc_on_second(c, b) = (c[] += 1; c[] == 2 ? Vector{Float64}(undef, 32) : b)
+    alloc_until(c, k, b) = (c[] += 1; c[] <= k ? Vector{Float64}(undef, 32) : b)
+    alloc_tiered(c) = (
+        c[] += 1; c[] == 2 ? Vector{Float64}(undef, 256) : Vector{Float64}(undef, 8))
+    count_kw(c, b; alloc = false, n = 0) = (
+        c[] += n; alloc ? Vector{Float64}(undef, 32) : b)
+
+    # Positive control: detects real allocations.
+    @test min_allocated(collect, 1:16) > 0
+
+    # Warm-up exclusion: an allocation on the first call is excluded from measured readings.
+    c = Ref(0)
+    if Base.JLOptions().code_coverage == 0
+        @test min_allocated(1, alloc_on_first, c, buf) == 0
+    else
+        min_allocated(1, alloc_on_first, c, buf)
+    end
+    @test c[] == 2
+
+    # Spike rejection and explicit `n`: call 2 spikes; n = 1 catches it, n = 2 rejects it.
+    c = Ref(0)
+    @test min_allocated(1, alloc_on_second, c, buf) > 0
+    @test c[] == 2
+
+    c = Ref(0)
+    if Base.JLOptions().code_coverage == 0
+        @test min_allocated(2, alloc_on_second, c, buf) == 0
+    else
+        min_allocated(2, alloc_on_second, c, buf)
+    end
+    @test c[] == 3
+
+    # Spike rejection with a non-zero baseline (independent of coverage mode).
+    @test min_allocated(2, alloc_tiered, Ref(0)) < min_allocated(1, alloc_tiered, Ref(0))
+
+    # Default n = 5 readings after warm-up (6 total calls); spikes on calls 2..5 are rejected.
+    c = Ref(0)
+    if Base.JLOptions().code_coverage == 0
+        @test min_allocated(alloc_until, c, 5, buf) == 0
+    else
+        min_allocated(alloc_until, c, 5, buf)
+    end
+    @test c[] == 6
+
+    # Keyword forwarding, including a keyword named `n` without colliding with positional `n`.
+    c = Ref(0)
+    @test min_allocated(count_kw, c, buf; alloc = true, n = 7) > 0
+    @test c[] == 42
+
+    c = Ref(0)
+    if Base.JLOptions().code_coverage == 0
+        @test min_allocated(2, count_kw, c, buf; alloc = false, n = 3) == 0
+    else
+        min_allocated(2, count_kw, c, buf; alloc = false, n = 3)
+    end
+    @test c[] == 9
+end
 
 @testset "type stability and allocations" begin
     basis = FFTWBasis((0.0, 1.0), 64)
@@ -149,13 +207,13 @@ allocations(f::F, a::A, b::B, c::C) where {F, A, B, C} = (f(a, b, c); @allocated
 
     # Skipped where a run instruments coverage.
     if Base.JLOptions().code_coverage == 0
-        @test allocations(solve!, φ, solver, ρ) == 0
-        @test allocations(potential, 0.3) == 0
+        @test min_allocated(solve!, φ, solver, ρ) == 0
+        @test min_allocated(potential, 0.3) == 0
     end
 
     # The controls: the barrier sees an allocation where there is one.
-    @test allocations((φ, solver, ρ) -> similar(ρ), φ, solver, ρ) > 0
-    @test allocations(x -> similar(ρ), 0.3) > 0
+    @test min_allocated((φ, solver, ρ) -> similar(ρ), φ, solver, ρ) > 0
+    @test min_allocated(x -> similar(ρ), 0.3) > 0
 end
 
 @testset "a solve into views allocates nothing, $T" for T in (Float64, Float32)
@@ -174,8 +232,8 @@ end
 
     # Skipped where a run instruments coverage.
     if Base.JLOptions().code_coverage == 0
-        @test allocations(solve!, φ, solver, ρ) == 0
-        @test allocations(solve!, φ₂, solver, ρ₂) == 0
+        @test min_allocated(solve!, φ, solver, ρ) == 0
+        @test min_allocated(solve!, φ₂, solver, ρ₂) == 0
     end
 end
 
@@ -186,9 +244,9 @@ end
     @test @inferred(ds(x)) isa T
 
     if Base.JLOptions().code_coverage == 0
-        @test allocations(ds, x) == 0
+        @test min_allocated(ds, x) == 0
     end
-    @test allocations(x -> similar(basis.xgrid), x) > 0
+    @test min_allocated(x -> similar(basis.xgrid), x) > 0
 end
 
 @testset "a wrong length is a DimensionMismatch" begin
