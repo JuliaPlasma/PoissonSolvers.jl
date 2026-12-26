@@ -128,7 +128,7 @@ end
     Q_odd = TensorProductQuadrature(B_odd)
     p_odd = PoissonSolverSpline(B_odd)
     _, K_odd = kronecker_operators(Q_odd, W)
-    R_odd = randn(T, size(B_odd))
+    R_odd = T.(randn(size(B_odd)))
     U_odd = solve(p_odd, R_odd)
     @test eltype(U_odd) === T
     @test backward_error(K_odd, project_periodic_rhs(Q_odd, R_odd, W), W.(vec(U_odd))) <=
@@ -161,7 +161,7 @@ end
         @test eltype(p) === T
 
         _, K = kronecker_operators(Q, W)
-        R = randn(T, size(B))
+        R = T.(randn(size(B)))
         U = solve(p, R)
         @test eltype(U) === T
         @test all(isfinite, U)
@@ -198,7 +198,7 @@ end
         @test eltype(p) === T
 
         _, K = kronecker_operators(Q, W)
-        R = randn(T, size(B))
+        R = T.(randn(size(B)))
         U = solve(p, R)
         @test eltype(U) === T
         @test backward_error(K, W.(vec(R)), W.(vec(U))) <= 100 * eps(T)
@@ -282,7 +282,7 @@ end
             @test eltype(p) === T
 
             _, K = kronecker_operators(Q, W)
-            R = randn(T, size(B))
+            R = T.(randn(size(B)))
             U = solve(p, R)
             @test eltype(U) === T
             @test backward_error(K, W.(vec(R)), W.(vec(U))) <= 100 * eps(T)
@@ -305,7 +305,7 @@ end
             p = PoissonSolverSpline(B)
             n1, n2 = size(B)
             N = nbasis(B)
-            R_mat = randn(T, n1, n2)
+            R_mat = T.(randn(n1, n2))
             R_vec = vec(copy(R_mat))
 
             U_ref = solve(p, R_mat)
@@ -510,7 +510,7 @@ end
                 M = W.(Matrix(mass_matrix(q)))
                 K = W.(Matrix(stiffness_matrix(q)))
                 n = nbasis(b)
-                r = randn(T, n)
+                r = T.(randn(n))
 
                 for (α, β) in ((1.0, 0.04), (1.0, 0.0), (2.5, 0.0), (0.0, 1.0), (0.0, 2.5),
                     (2.5, 0.3))
@@ -583,7 +583,7 @@ end
             α = T === Float32 ? 1.0f-4 : 1.0e-12
             h = HelmholtzSolverSpline(b, α, one(T))
             A = W(T(α)) * W.(Matrix(mass_matrix(q))) + W.(Matrix(stiffness_matrix(q)))
-            r = randn(T, n)
+            r = T.(randn(n))
             @test backward_error(A, W.(r), W.(solve(h, r))) <= 100 * eps(T)
             u_const = solve(h, T(α) .* (mass_matrix(q) * ones(T, n)))
             @test norm(u_const .- one(T), Inf) <= 100 * eps(T)
@@ -622,7 +622,7 @@ end
             for (name, B, is_per_per) in bases_2d
                 Q = TensorProductQuadrature(B)
                 M, K = kronecker_operators(Q, W)
-                R = randn(T, size(B))
+                R = T.(randn(size(B)))
 
                 for (α, β) in ((1.0, 0.04), (1.0, 0.0), (2.5, 0.0), (0.0, 1.0), (0.0, 2.5),
                     (2.5, 0.3))
@@ -1006,16 +1006,16 @@ end
     # 2D PoissonSolverSpline (FFT and Eigen) and 2D HelmholtzSolverSpline (FFT and Eigen).
     for B in (B_fft, B_eig)
         for solver in (PoissonSolverSpline(B), HelmholtzSolverSpline(B, T(1.0), T(0.04)))
-            R_mat = randn(T, size(B))
+            R_mat = T.(randn(size(B)))
             U_mat = similar(R_mat)
             R_vec = vec(copy(R_mat))
             U_vec = similar(R_vec)
             N = nbasis(B)
-            buf = randn(T, N + 4)
+            buf = T.(randn(N + 4))
             v_in = view(buf, 2:(N + 1))
             v_out = view(similar(buf), 3:(N + 2))
             n1, n2 = size(B)
-            S_in = view(randn(T, 2n1, n2), 1:2:(2n1), :)
+            S_in = view(T.(randn(2n1, n2)), 1:2:(2n1), :)
             S_out = view(zeros(T, 2n1, n2), 1:2:(2n1), :)
             # Column blocks: contiguous views, strided like a matrix of `size(B)`.
             C_in = view(T.(randn(n1, n2 + 2)), :, 2:(n2 + 1))
@@ -1043,7 +1043,7 @@ end
 
         # 2D Potential update! with matrix, flat vector, and stored rhs.
         pot = Potential(B)
-        R_mat = randn(T, size(B))
+        R_mat = T.(randn(size(B)))
         R_vec = vec(copy(R_mat))
         @test @inferred(update!(pot, R_mat)) === pot
         @test @inferred(update!(pot, R_vec)) === pot

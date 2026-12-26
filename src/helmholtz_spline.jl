@@ -123,9 +123,9 @@ along each axis, which needs `LinearAlgebra.eigen` for the element type: a `BigF
 raises a `MethodError`, and a `Float16` basis gets its eigenbasis computed in `Float32` and
 rounded. [`solve!`](@ref) accepts both `AbstractMatrix` buffers of `size(basis)` and flat
 column-major `AbstractVector` buffers of length `nbasis(basis)`, and allocates zero bytes on
-preallocated arrays. Because the solver holds internal scratch buffers, it is not reentrant across
-tasks: give each task its own solver. A function right-hand side is called as `f(x, y)` when that
-method exists, `f((x, y))` otherwise.
+preallocated `Float32` and `Float64` arrays. Because the solver holds internal scratch buffers,
+it is not reentrant across tasks: give each task its own solver. A function right-hand side is
+called as `f(x, y)` when that method exists, `f((x, y))` otherwise.
 """
 function HelmholtzSolverSpline(b::TensorProductBasis{DT, 2}, α::Real, β::Real) where {DT}
     α_dt, β_dt = _validate_helmholtz_params(DT, α, β)

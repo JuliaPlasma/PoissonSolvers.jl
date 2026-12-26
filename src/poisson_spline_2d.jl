@@ -270,8 +270,8 @@ rounded.
 
 [`solve!`](@ref) accepts both `AbstractMatrix` buffers of `size(b)` and flat column-major
 (axis-1-fastest) `AbstractVector` buffers of length `nbasis(b)`, supports aliased `out === rhs`,
-and allocates zero bytes on preallocated arrays. Because the solver holds internal scratch
-buffers, it is not reentrant across tasks: give each task its own solver.
+and allocates zero bytes on preallocated `Float32` and `Float64` arrays. Because the solver holds
+internal scratch buffers, it is not reentrant across tasks: give each task its own solver.
 
 A function right-hand side `f` is called as `f(x, y)` when it has a method for two arguments of
 the element type, and as `f((x, y))` otherwise. A function with both methods, such as
