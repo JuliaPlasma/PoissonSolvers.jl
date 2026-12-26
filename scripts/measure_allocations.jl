@@ -13,7 +13,7 @@
 # `SimpleSplines.evaluate` takes per scalar call, reported here alongside so that the two cannot be
 # confused. `SimpleSplines.evaluate_all!`, and `evaluate!` from SimpleSplines 0.4, take a
 # caller-supplied buffer and allocate nothing; `Potential` holds no such buffer, by the author's
-# decision (K1 in `KNOWN_ISSUES.md`).
+# decision (issue #53).
 
 using PoissonSolvers
 using PoissonSolvers: update!
