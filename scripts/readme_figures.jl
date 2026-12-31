@@ -1,6 +1,6 @@
 # Generate dark and light static PNG figures for the PoissonSolvers.jl README:
 #   2D B-spline Galerkin Poisson potential & electric field (-∇ϕ) + 1D backend convergence
-#   (FFT spectral, cubic/quartic B-spline Galerkin, and 2nd/4th-order matrix-free FD).
+#   (FFT spectral, quadratic/quartic B-spline Galerkin, and 2nd/4th-order matrix-free FD).
 #
 # Run from the repository root using the scripts environment:
 #
@@ -8,7 +8,6 @@
 #   julia --startup-file=no --project=scripts scripts/readme_figures.jl --results-dir results
 
 using CairoMakie
-using CairoMakie: RGBf, RGBAf
 using PoissonSolvers
 using SimpleSplines
 
@@ -117,7 +116,7 @@ function compute_poisson_data()
     err_fd4 = Float64[]
     err_fd2 = Float64[]
 
-    xprobe = collect(range(0.0, 1.0; length = 503))[1:(end - 1)]
+    xprobe = range(0.0, 1.0; length = 503)[1:(end - 1)]
     for N in Ns
         # FFT
         g = FFTWBasis((0.0, 1.0), N)

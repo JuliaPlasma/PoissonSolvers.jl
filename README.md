@@ -53,7 +53,7 @@ Helmholtz solvers.
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://juliagni.github.io/GeometricFigures.jl/animations/poisson/poisson_solvers_dark.png">
   <source media="(prefers-color-scheme: light)" srcset="https://juliagni.github.io/GeometricFigures.jl/animations/poisson/poisson_solvers_light.png">
-  <img alt="2D Periodic-by-Dirichlet B-spline Galerkin Poisson potential and electric field arrows alongside 1D convergence comparing second- and fourth-order finite differences, cubic and quintic B-splines, and the FFT spectral solver." src="https://juliagni.github.io/GeometricFigures.jl/animations/poisson/poisson_solvers_light.png" width="100%">
+  <img alt="2D Periodic-by-Dirichlet B-spline Galerkin Poisson potential and electric field arrows alongside 1D convergence comparing second- and fourth-order finite differences, quadratic and quartic B-splines, and the FFT spectral solver." src="https://juliagni.github.io/GeometricFigures.jl/animations/poisson/poisson_solvers_light.png" width="100%">
 </picture>
 
 Reproduce this figure from the repository root:
@@ -62,7 +62,6 @@ Reproduce this figure from the repository root:
 julia --startup-file=no --project=scripts -e 'using Pkg; Pkg.instantiate()'
 julia --startup-file=no --project=scripts scripts/readme_figures.jl --results-dir results
 ```
-
 
 ## Contributing
 
