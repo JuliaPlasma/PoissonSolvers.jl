@@ -14,19 +14,21 @@ re-solves and derivative evaluation.
 
 ## Installation
 
-`PoissonSolvers.jl` requires Julia 1.12 or later. Install it from the Julia REPL:
+`PoissonSolvers.jl` requires Julia 1.12 or later. Install it from the Julia REPL (include
+`SimpleSplines` as well when constructing B-spline bases directly, as in the 2D and Helmholtz
+examples below):
 
 ```julia
 using Pkg
-Pkg.add("PoissonSolvers")
+Pkg.add(["PoissonSolvers", "SimpleSplines"])
 ```
 
 ## Solvers and Backends
 
 | Solver | Basis | Dim. | Boundary conditions | Method & evaluation |
 |:-------|:------|:-----|:--------------------|:--------------------|
-| `PoissonSolverFFT` | `FFTWBasis` | 1D | Periodic (uniform grid) | Spectral FFT; nearest-grid-point evaluation (`d = 0, 1`) |
-| `PoissonSolverMatrixFree` | `FiniteDifferenceBasis` | 1D | Periodic (uniform grid) | 2nd/4th-order central-difference CG (`order = 2` or `4`); nearest-grid-point evaluation (`d = 0, 1`) |
+| `PoissonSolverFFT` | `FFTWBasis` | 1D | Periodic (uniform grid) | Spectral FFT; nearest-grid-point evaluation (`d = 0`), first-order difference over the containing cell (`d = 1`) |
+| `PoissonSolverMatrixFree` | `FiniteDifferenceBasis` | 1D | Periodic (uniform grid) | 2nd/4th-order central-difference CG (`order = 2` or `4`); nearest-grid-point evaluation (`d = 0`), first-order difference over the containing cell (`d = 1`) |
 | `PoissonSolverSpline` | `PeriodicBasisSpline`, `DirichletBasisSpline`, `SimpleSplines` 1D `AbstractBSplineBasis` or 2D `TensorProductBasis` | 1D, 2D | 1D: periodic or Dirichlet (`issolvable`); 2D: periodic on both axes or Dirichlet on at least one | B-spline Galerkin (1D FFT/banded/cyclic banded; 2D `rfft` or 1D generalised eigendecomposition); continuous evaluation and derivatives |
 | `HelmholtzSolverSpline` | `SimpleSplines` 1D `AbstractBSplineBasis` or 2D `TensorProductBasis` | 1D, 2D | `Periodic()`, `Dirichlet()`, `Free()`, `Neumann()` for $\alpha > 0$; `issolvable` rules for $\alpha = 0$ | B-spline Galerkin for $(\alpha - \beta \Delta) u = f$ with $\alpha, \beta \ge 0$ not both zero |
 
@@ -38,11 +40,13 @@ Pkg.add("PoissonSolvers")
   `coefficients`, and `derivative` from `SimpleSplines` on its own solver and solution types.
 - **Stateful `Potential` wrapper**: `Potential` pairs a `PoissonSolver` with a shared-coefficient
   solution and a scratch right-hand side buffer (`PoissonSolvers.rhs(ϕ)`), so a changing source is
-  re-solved in place through `PoissonSolvers.update!`. Solving from a preallocated `Float32` or
-  `Float64` array allocates nothing on every backend and basis. Solving from a callable allocates
+  re-solved in place through `PoissonSolvers.update!`. In-place solves (`solve!`,
+  `PoissonSolvers.update!`) from a preallocated `Float32` or `Float64` array allocate nothing on
+  every backend and basis; `solve` allocates a result array, and solving from a callable allocates
   the sampled right-hand side first. `PoissonSolvers.rhs(ϕ)`
   holds grid-point samples at `b.xgrid[1:(end - 1)]` for `FFTWBasis` and `FiniteDifferenceBasis`,
-  and a Galerkin load vector $\int \rho \, B_i \, dx$ for B-spline bases.
+  and a Galerkin load array ($\int \rho \, B_i \, dx$ in 1D, or the 2D tensor-product load matrix
+  of `size(b)` in 2D) for B-spline bases.
 - **Public non-exported symbols**: `PoissonSolvers.update!`, `PoissonSolvers.rhs`,
   `PoissonSolvers.issolvable` (checks B-spline basis admissibility for `PoissonSolverSpline`), and
   `PoissonSolvers.SplineOperator2DEigen` (concrete 2D generalised-eigendecomposition stiffness
