@@ -1,0 +1,11 @@
+[deps]
+CairoMakie = "13f3f980-e62b-5c42-98c6-ff1f3baf88f0"
+PoissonSolvers = "8f9e8900-be71-40de-a258-603fdc860a2d"
+SimpleSplines = "ac480f6c-9a94-4d53-a283-9db69f109154"
+
+[sources]
+PoissonSolvers = {path = ".."}
+
+[compat]
+CairoMakie = "0.15"
+SimpleSplines = "0.9"
