@@ -122,5 +122,4 @@ Full documentation, including the Overview and Library reference, is hosted onli
 
 ## Contributing
 
-Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup and git
-hooks.
+Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for git hooks.
